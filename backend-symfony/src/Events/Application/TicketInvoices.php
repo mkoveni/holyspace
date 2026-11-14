@@ -7,6 +7,7 @@ namespace App\Events\Application;
 use App\Events\Application\Contract\TicketCatalog;
 use App\Events\Domain\EventException;
 use App\Events\Domain\Repository\TicketInvoiceRepository;
+use App\Events\Domain\Repository\TicketRepository;
 use App\Events\Domain\TicketOrder;
 use App\IdentityAccess\Application\Contract\PermissionChecker;
 use App\Shared\Application\ChurchCalendar;
@@ -24,6 +25,7 @@ final readonly class TicketInvoices
 {
     public function __construct(
         private TicketInvoiceRepository $invoices,
+        private TicketRepository $tickets,
         private TicketCatalog $catalog,
         private PermissionChecker $permissions,
         private ChurchCalendar $calendar,
@@ -49,6 +51,7 @@ final readonly class TicketInvoices
         if ($order->feeMinor > 0) {
             $lines[] = ['description' => 'Card processing fee', 'quantity' => 1, 'unitMinor' => $order->feeMinor, 'lineMinor' => $order->feeMinor];
         }
+        $billing = $this->tickets->billingOf($order->id);
         $rate = $settings['vatRegistered'] ? $settings['vatRateBp'] : 0;
         $this->invoices->insertInvoice([
             'id' => $this->ids->uuid(),
@@ -57,7 +60,9 @@ final readonly class TicketInvoices
             'orderId' => $order->id,
             'settingsId' => $settings['id'],
             'issuedOn' => $on,
-            'buyerName' => $order->buyerName,
+            'buyerName' => '' !== $billing['name'] ? $billing['name'] : $order->buyerName,
+            'buyerAddress' => $billing['address'],
+            'buyerVatNumber' => $billing['vatNumber'],
             'eventTitle' => $event['title'],
             'subtotalMinor' => $order->subtotalMinor,
             'feeMinor' => $order->feeMinor,

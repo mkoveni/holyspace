@@ -37,16 +37,24 @@ final readonly class TicketOrderStarter
     ) {
     }
 
-    /** @param array<string, int> $quantities ticket type id => number of tickets */
-    public function start(string $requestId, string $occurrenceId, array $quantities, ?string $name, string $email): StartedTicketOrder
+    /**
+     * @param array<string, int>        $quantities ticket type id => number of tickets
+     * @param array<string, mixed>|null $billing    optional invoice details: name, address, vatNumber
+     */
+    public function start(string $requestId, string $occurrenceId, array $quantities, ?string $name, string $email, ?array $billing = null): StartedTicketOrder
     {
         $email = self::email($email);
         $name = self::name($name);
         $quantities = self::quantities($quantities);
+        $billing = self::billing($billing);
         $emailHash = $this->access->emailHash($email);
-        $requestHash = hash('sha256', json_encode(['ticket-order', $occurrenceId, $quantities, $name, $emailHash], \JSON_THROW_ON_ERROR));
+        $parts = ['ticket-order', $occurrenceId, $quantities, $name, $emailHash];
+        if (null !== $billing) {
+            $parts[] = $billing;
+        }
+        $requestHash = hash('sha256', json_encode($parts, \JSON_THROW_ON_ERROR));
 
-        $order = $this->transactions->execute(fn (): TicketOrder => $this->reserve($requestId, $occurrenceId, $quantities, $name, $email, $emailHash, $requestHash));
+        $order = $this->transactions->execute(fn (): TicketOrder => $this->reserve($requestId, $occurrenceId, $quantities, $name, $email, $emailHash, $requestHash, $billing));
         $token = $this->access->token($order->id);
         if ('PAID' === $order->status) {
             $this->emails->queueFor($order->id);
@@ -58,8 +66,11 @@ final readonly class TicketOrderStarter
         return new StartedTicketOrder($order->id, $token, $this->payments->checkout($order->id), $order->status, $order->totalMinor);
     }
 
-    /** @param array<string, int> $quantities */
-    private function reserve(string $requestId, string $occurrenceId, array $quantities, string $name, string $email, string $emailHash, string $requestHash): TicketOrder
+    /**
+     * @param array<string, int>                                           $quantities
+     * @param array{name: string, address: string, vatNumber: string}|null $billing
+     */
+    private function reserve(string $requestId, string $occurrenceId, array $quantities, string $name, string $email, string $emailHash, string $requestHash, ?array $billing): TicketOrder
     {
         $prior = $this->tickets->find($requestId);
         if (null !== $prior) {
@@ -126,6 +137,9 @@ final readonly class TicketOrderStarter
         if (!$this->tickets->insert($order)) {
             throw EventException::conflict('This request identifier was already used.');
         }
+        if (null !== $billing) {
+            $this->tickets->saveBilling($order->id, $billing['name'], $billing['address'], $billing['vatNumber']);
+        }
         $this->tickets->audit($order->id, 'TICKET_ORDER_RESERVED', 'Public ticket order reserved.', $now);
         if ($order->isFree()) {
             return $this->issuer->issue($order, $now);
@@ -133,6 +147,34 @@ final readonly class TicketOrderStarter
         $this->payments->open($order->id, $order->totalMinor, $name, $order->buyerEmailEncrypted, $emailHash, $order->accessHash, $requestHash);
 
         return $order;
+    }
+
+    /**
+     * Optional invoice details. All blank means none; otherwise each field is trimmed and bounded.
+     *
+     * @param array<string, mixed>|null $raw
+     *
+     * @return array{name: string, address: string, vatNumber: string}|null
+     */
+    public static function billing(?array $raw): ?array
+    {
+        if (null === $raw) {
+            return null;
+        }
+        $out = [];
+        foreach (['name' => 100, 'address' => 300, 'vatNumber' => 20] as $key => $max) {
+            $value = $raw[$key] ?? '';
+            if (!\is_string($value)) {
+                throw EventException::invalid('Invoice details must be text.');
+            }
+            $value = trim((string) preg_replace('/\s+/u', ' ', $value));
+            if (mb_strlen($value) > $max || 1 === preg_match('/[\x00-\x1F\x7F]/u', $value)) {
+                throw EventException::invalid('Invoice details are too long or contain invalid characters.');
+            }
+            $out[$key] = $value;
+        }
+
+        return '' === $out['name'].$out['address'].$out['vatNumber'] ? null : $out;
     }
 
     /**

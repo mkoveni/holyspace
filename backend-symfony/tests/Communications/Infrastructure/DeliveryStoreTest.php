@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Communications\Infrastructure;
 
+use App\Communications\Application\Contract\DeliveryAttachment;
 use App\Communications\Application\Contract\DeliverySnapshot;
 use App\Communications\Application\Contract\TransportResult;
 use App\Communications\Application\DeliveryLifecycle;
@@ -11,6 +12,7 @@ use App\Communications\Application\DeliveryProcessor;
 use App\Communications\Application\DispatchEligibility;
 use App\Communications\Domain\CommunicationException;
 use App\Communications\Infrastructure\Persistence\DbalCommunicationAudit;
+use App\Communications\Infrastructure\Persistence\DbalDeliveryAttachmentStore;
 use App\Communications\Infrastructure\Persistence\DbalDeliverySources;
 use App\Communications\Infrastructure\Persistence\DbalDeliveryStore;
 use App\Shared\Infrastructure\Persistence\DbalUnitOfWork;
@@ -285,5 +287,65 @@ final class DeliveryStoreTest extends IdentityApiTestCase
             $other->close();
         }
         self::assertSame('UNKNOWN', $this->statusOf($snapshot->id));
+    }
+
+    private function pdf(string $marker = 'one'): DeliveryAttachment
+    {
+        return new DeliveryAttachment('invoice-INV-2026-000001.pdf', 'application/pdf', "%PDF-1.4\n".$marker."\n%%EOF\n");
+    }
+
+    public function testAttachmentsAreFrozenWithTheDeliveryAndReachTheTransportWhenItIsSent(): void
+    {
+        $attachments = new DbalDeliveryAttachmentStore($this->connection, new SymfonyIdGenerator());
+        $snapshot = $this->snapshot()->withAttachments([$this->pdf('one'), $this->pdf('two')]);
+        $sources = new DbalDeliverySources($this->connection);
+        $lifecycle = new DeliveryLifecycle($this->store, $this->store, $sources, new DispatchEligibility($sources, [$this->policy]), new DbalUnitOfWork($this->connection), new DbalCommunicationAudit($this->connection, new SymfonyIdGenerator()), $this->clock, $this->transport, $attachments);
+        $lifecycle->queue(self::SOURCE, $snapshot);
+
+        self::assertSame(2, $this->rows('communication_delivery_attachments', "delivery_id = '{$snapshot->id}'"));
+        $stored = $attachments->of($snapshot->id);
+        self::assertSame(["%PDF-1.4\none\n%%EOF\n", "%PDF-1.4\ntwo\n%%EOF\n"], array_map(static fn (DeliveryAttachment $a): string => $a->content, $stored), 'binary content survives the round trip, in order');
+        self::assertSame(hash('sha256', "%PDF-1.4\none\n%%EOF\n"), $stored[0]->sha256);
+
+        $processor = new DeliveryProcessor($this->store, $this->store, new DispatchEligibility($sources, [$this->policy]), $this->transport, new DbalUnitOfWork($this->connection), new DbalCommunicationAudit($this->connection, new SymfonyIdGenerator()), $this->clock, new SymfonyIdGenerator(), $attachments);
+        self::assertSame(1, $processor->runDue());
+        self::assertSame(array_map(static fn (DeliveryAttachment $a): string => $a->sha256, $stored), array_map(static fn (DeliveryAttachment $a): string => $a->sha256, $this->transport->attachments), 'the transport receives the frozen files');
+        self::assertSame('SENT', $this->statusOf($snapshot->id));
+    }
+
+    public function testStoredAttachmentsCannotBeEdited(): void
+    {
+        $attachments = new DbalDeliveryAttachmentStore($this->connection, new SymfonyIdGenerator());
+        $snapshot = $this->snapshot();
+        $this->lifecycle()->queue(self::SOURCE, $snapshot);
+        $attachments->store($snapshot->id, [$this->pdf()]);
+
+        $this->expectException(DriverException::class);
+        $this->connection->executeStatement("UPDATE communication_delivery_attachments SET filename = 'other.pdf'");
+    }
+
+    public function testADeliveryWithAttachmentsIsRefusedWhenNoStoreIsConfiguredOrThereAreTooMany(): void
+    {
+        $snapshot = $this->snapshot()->withAttachments([$this->pdf()]);
+        try {
+            $this->lifecycle()->queue(self::SOURCE, $snapshot);
+            self::fail('A delivery must not silently drop its attachments.');
+        } catch (CommunicationException) {
+            self::assertSame(0, $this->rows('communication_email_deliveries', "id = '{$snapshot->id}'"));
+        }
+    }
+
+    public function testOnlySmallPlainPdfFilesCanBeAttached(): void
+    {
+        $refused = 0;
+        foreach ([['../x.pdf', 'application/pdf', '%PDF-1'], ['a.pdf', 'text/html', '%PDF-1'], ['a.pdf', 'application/pdf', '<script>'], ['a.pdf', 'application/pdf', '%PDF-'.str_repeat('x', DeliveryAttachment::MAX_BYTES)], ['a b.pdf', 'application/pdf', '%PDF-1']] as [$name, $type, $content]) {
+            try {
+                new DeliveryAttachment($name, $type, $content);
+                self::fail("$name $type should be refused");
+            } catch (CommunicationException) {
+                ++$refused;
+            }
+        }
+        self::assertSame(5, $refused);
     }
 }

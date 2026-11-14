@@ -174,6 +174,18 @@ final readonly class DbalTicketStore implements TicketRepository
         return true;
     }
 
+    public function saveBilling(string $orderId, string $name, string $address, string $vatNumber): void
+    {
+        $this->connection->executeStatement('UPDATE event_ticket_orders SET billing_name = ?, billing_address = ?, billing_vat_number = ? WHERE id = ?', [$name, $address, $vatNumber, $orderId]);
+    }
+
+    public function billingOf(string $orderId): array
+    {
+        $r = $this->connection->fetchAssociative('SELECT billing_name, billing_address, billing_vat_number FROM event_ticket_orders WHERE id = ?', [$orderId]);
+
+        return false === $r ? ['name' => '', 'address' => '', 'vatNumber' => ''] : ['name' => (string) $r['billing_name'], 'address' => (string) $r['billing_address'], 'vatNumber' => (string) $r['billing_vat_number']];
+    }
+
     public function setStatus(string $orderId, string $status, ?DateTimeImmutable $paidAt = null): void
     {
         $this->connection->executeStatement(
@@ -191,6 +203,15 @@ final readonly class DbalTicketStore implements TicketRepository
                 [$t['id'], $orderId, $t['lineId'], $t['codeHash'], '' === $t['holder'] ? $holder : $t['holder']],
             );
         }
+    }
+
+    public function flagPaidForRefund(string $occurrenceId): array
+    {
+        return array_map('strval', $this->connection->fetchFirstColumn(
+            "UPDATE event_ticket_orders SET status = 'REFUND_REVIEW', version = version + 1
+             WHERE occurrence_id = ? AND status IN ('PAID', 'PARTIALLY_REFUNDED') RETURNING id",
+            [$occurrenceId],
+        ));
     }
 
     public function voidAll(string $orderId): void

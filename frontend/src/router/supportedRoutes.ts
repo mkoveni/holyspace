@@ -26,6 +26,7 @@ export const supportedRoutes = new Set([
   'serving-schedule',
   'volunteer-workspace',
   'communication-templates',
+  'communication-branding',
   'children',
   'children-programme',
   'children-participant',

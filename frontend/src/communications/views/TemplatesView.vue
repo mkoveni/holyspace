@@ -6,6 +6,15 @@
       title="Thoughtful messages, every time."
     >
       <v-btn
+        class="mr-2"
+        prepend-icon="mdi-palette-outline"
+        to="/communications/branding"
+        variant="tonal"
+      >
+        Email header
+      </v-btn>
+
+      <v-btn
         v-if="canManage"
         color="primary"
         prepend-icon="mdi-plus"
@@ -360,7 +369,11 @@
 
               <template v-if="rendered">
                 <p class="template-preview-subject">{{ rendered.subject }}</p>
-                <EmailPreview :html="rendered.html" />
+
+                <EmailPreview
+                  :framed="Boolean(rendered.framedHtml)"
+                  :html="rendered.framedHtml ?? rendered.html"
+                />
               </template>
 
               <div

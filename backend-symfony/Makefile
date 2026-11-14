@@ -7,7 +7,7 @@ build:
 	$(DC) build
 
 up:
-	$(DC) up -d database mailpit app
+	$(DC) up -d database mailpit app worker
 
 down:
 	$(DC) down

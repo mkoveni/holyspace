@@ -107,6 +107,7 @@ export const publicTickets = {
     quantities: Record<string, number>
     name: string
     email: string
+    billing?: { name: string, address: string, vatNumber: string }
     humanToken: string | null
     website: string
   }) => send<StartedOrder>(`/api/public/events/${id}/orders`, json(body), 'We could not start your order. Please try again.'),

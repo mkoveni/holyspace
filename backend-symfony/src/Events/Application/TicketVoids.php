@@ -24,6 +24,7 @@ final readonly class TicketVoids
         private EventJournal $journal,
         private UnitOfWork $transactions,
         private ClockInterface $clock,
+        private CreditNoteEmails $creditNotes,
     ) {
     }
 
@@ -39,7 +40,7 @@ final readonly class TicketVoids
             throw EventException::invalid('Choose the tickets to void.');
         }
 
-        return $this->transactions->execute(function () use ($actorId, $occurrenceId, $orderId, $ticketIds): array {
+        $result = $this->transactions->execute(function () use ($actorId, $occurrenceId, $orderId, $ticketIds): array {
             $order = $this->tickets->find($orderId);
             if (null === $order || $order->occurrenceId !== $occurrenceId) {
                 throw EventException::missing('Ticket order');
@@ -53,5 +54,11 @@ final readonly class TicketVoids
 
             return ['matched' => $matched, 'refundWaitingMinor' => $this->tickets->unmatchedRefund($orderId)];
         });
+        if ($result['matched']) {
+            // A credit note was just issued: email it once the voids are committed (never undone by an email problem).
+            $this->creditNotes->queueMissing($orderId);
+        }
+
+        return $result;
     }
 }

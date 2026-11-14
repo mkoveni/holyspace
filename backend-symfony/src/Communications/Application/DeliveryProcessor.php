@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Communications\Application;
 
 use App\Communications\Application\Contract\CommunicationAudit;
+use App\Communications\Application\Contract\DeliveryAttachmentStore;
 use App\Communications\Application\Contract\DeliveryReader;
 use App\Communications\Application\Contract\EmailTransport;
 use App\Communications\Application\Contract\TransportResult;
@@ -35,6 +36,7 @@ final readonly class DeliveryProcessor
         private CommunicationAudit $audit,
         private ClockInterface $clock,
         private IdGenerator $ids,
+        private ?DeliveryAttachmentStore $attachments = null,
     ) {
     }
 
@@ -80,7 +82,8 @@ final readonly class DeliveryProcessor
         }
 
         try {
-            $outcome = $this->transport->send(DeliveryMapping::snapshot($sending));
+            // Files are read here, outside any transaction, like the send itself.
+            $outcome = $this->transport->send(DeliveryMapping::snapshot($sending)->withAttachments($this->attachments?->of($id) ?? []));
         } catch (Throwable) {
             $outcome = new TransportResult('UNKNOWN', 'TRANSPORT_UNCERTAIN', false);
         }

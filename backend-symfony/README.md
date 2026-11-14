@@ -38,6 +38,18 @@ Deliveries are dispatched by `app:communications:dispatch-due`, run every 15 sec
 needs a worker: `php bin/console messenger:consume scheduler_default`. `COMMUNICATIONS_EMAIL_CAPTURE` restricts
 the SMTP host to local capture hosts (for example Mailpit).
 
+**Local mail.** `docker compose up -d` (or `make up`) starts Mailpit, the app and a `worker` that runs the scheduler.
+The compose file turns sending on in capture mode with `no-reply@onechurch.test`, so every email the app sends lands in
+**Mailpit at http://localhost:8026** (not 8025: that port belongs to the Java project's Mailpit). Mail only appears after
+something queues it (for example a ticket purchase) and the worker dispatches it, within about 15 seconds. If the inbox
+stays empty: check `docker compose ps` shows `worker`, `docker compose logs worker`, and the status of rows in
+`communication_email_deliveries`.
+
+**Attachments.** A delivery can carry up to three PDFs of at most 2 MB each (`DeliveryAttachment`). They are stored
+insert-only in `communication_delivery_attachments` when the delivery is queued and read back by `DeliveryProcessor` when it
+sends. The ticket email attaches the order's invoice, rendered by `Events\Application\TicketInvoicePdf` through the
+dependency-free `Shared\Application\SimplePdf`.
+
 ## Tests
 
 `make test` runs the suite in parallel with paratest (`TEST_PROCESSES`, default 4). Every worker rebuilds the schema of

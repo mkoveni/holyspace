@@ -116,7 +116,7 @@ final readonly class PublicTicketsController
             }
             $quantities[(string) $typeId] = $quantity;
         }
-        $started = $this->starter->start(strtolower((string) $b->requestId), $occurrenceId, $quantities, $b->name, $email);
+        $started = $this->starter->start(strtolower((string) $b->requestId), $occurrenceId, $quantities, $b->name, $email, $b->billing);
 
         return self::noStore([
             'id' => $started->orderId,

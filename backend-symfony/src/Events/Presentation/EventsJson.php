@@ -331,6 +331,7 @@ final class EventsJson
             'review' => [
                 'occurrence' => self::occurrence($v->review->occurrence),
                 'attendance' => self::attendanceCounts($v->review->attendance),
+                'tickets' => null === $v->review->tickets || !$v->review->tickets->any() ? null : ['sold' => $v->review->tickets->sold, 'checkedIn' => $v->review->tickets->checkedIn, 'void' => $v->review->tickets->void],
                 'notices' => self::notices($v->review->notices),
                 'hash' => $v->review->hash,
                 'canClose' => $v->review->canClose,

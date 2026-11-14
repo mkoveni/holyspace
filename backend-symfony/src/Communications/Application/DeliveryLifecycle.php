@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Communications\Application;
 
 use App\Communications\Application\Contract\CommunicationAudit;
+use App\Communications\Application\Contract\DeliveryAttachment;
+use App\Communications\Application\Contract\DeliveryAttachmentStore;
 use App\Communications\Application\Contract\DeliveryReader;
 use App\Communications\Application\Contract\DeliverySnapshot;
 use App\Communications\Application\Contract\DeliverySources;
@@ -30,17 +32,22 @@ final readonly class DeliveryLifecycle implements EmailDeliveries
         private CommunicationAudit $audit,
         private ClockInterface $clock,
         private EmailTransport $transport,
+        private ?DeliveryAttachmentStore $attachments = null,
     ) {
     }
 
     public function queue(string $sourceContext, DeliverySnapshot $approved): void
     {
         $delivery = DeliveryMapping::aggregate($approved);
+        if (\count($approved->attachments) > DeliveryAttachment::MAX_PER_DELIVERY || ([] !== $approved->attachments && null === $this->attachments)) {
+            throw CommunicationException::invalid('This delivery cannot carry these attachments.');
+        }
         if (!$delivery->waiting() || 0 !== $delivery->attempts || 0 !== $delivery->version) {
             throw CommunicationException::invalid('A new approved delivery is required.');
         }
-        $this->transactions->execute(function () use ($sourceContext, $delivery): void {
+        $this->transactions->execute(function () use ($sourceContext, $delivery, $approved): void {
             $this->writer->insert($delivery);
+            $this->attachments?->store($delivery->id, $approved->attachments);
             $this->sources->associate($delivery->id, $sourceContext);
             $this->eligibility->authorize($delivery, $delivery->approvedBy, 'queue');
             $this->eligibility->require($delivery, $this->clock->now());

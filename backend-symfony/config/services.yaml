@@ -86,6 +86,10 @@ services:
         arguments:
             $publicUrl: '%env(PAYMENTS_PUBLIC_URL)%'
 
+    App\Events\Application\CreditNoteEmails:
+        arguments:
+            $publicUrl: '%env(PAYMENTS_PUBLIC_URL)%'
+
     App\Payments\Application\PurposeSettlements:
         arguments:
             $settlements: !tagged_iterator payments.purpose_settlement

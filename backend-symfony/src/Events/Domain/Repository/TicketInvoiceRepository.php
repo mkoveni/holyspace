@@ -32,7 +32,7 @@ interface TicketInvoiceRepository
     public function nextNumber(string $series): int;
 
     /**
-     * @param array{id: string, number: string, title: string, orderId: string, settingsId: string, issuedOn: string, buyerName: string, eventTitle: string, subtotalMinor: int, feeMinor: int, vatMinor: int, totalMinor: int, vatRateBp: int, lines: list<Line>} $invoice
+     * @param array{id: string, number: string, title: string, orderId: string, settingsId: string, issuedOn: string, buyerName: string, buyerAddress: string, buyerVatNumber: string, eventTitle: string, subtotalMinor: int, feeMinor: int, vatMinor: int, totalMinor: int, vatRateBp: int, lines: list<Line>} $invoice
      */
     public function insertInvoice(array $invoice, DateTimeImmutable $at): void;
 
@@ -48,4 +48,12 @@ interface TicketInvoiceRepository
 
     /** @return list<array{id: string, number: string, issuedOn: string, totalMinor: int, vatMinor: int, lines: list<array{description: string, lineMinor: int}>}> oldest first */
     public function creditNotesOf(string $invoiceId): array;
+
+    /** @return list<string> ids of the order's credit notes that have no email yet, oldest first */
+    public function creditNotesWithoutEmail(string $orderId): array;
+
+    public function recordCreditEmail(string $id, string $creditNoteId, string $orderId, string $deliveryId, string $reviewHash, DateTimeImmutable $at): void;
+
+    /** @return array{creditNoteId: string, orderId: string, deliveryId: string, reviewHash: string}|null by communication id */
+    public function creditEmailById(string $id): ?array;
 }

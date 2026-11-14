@@ -33,7 +33,40 @@ final readonly class DeliverySnapshot
         public string $contentType = 'text/plain',
         public ?string $templateKey = null,
         public ?int $templateVersion = null,
+        /** @var list<DeliveryAttachment> */
+        public array $attachments = [],
     ) {
+    }
+
+    /** @param list<DeliveryAttachment> $attachments */
+    public function withAttachments(array $attachments): self
+    {
+        return new self(
+            $this->id,
+            $this->communicationId,
+            $this->verificationId,
+            $this->contactId,
+            $this->recipient,
+            $this->subject,
+            $this->body,
+            $this->reviewHash,
+            $this->approvedBy,
+            $this->approvedAt,
+            $this->scheduledAt,
+            $this->status,
+            $this->attempts,
+            $this->messageId,
+            $this->attemptId,
+            $this->startedAt,
+            $this->finishedAt,
+            $this->errorCode,
+            $this->captured,
+            $this->version,
+            $this->contentType,
+            $this->templateKey,
+            $this->templateVersion,
+            $attachments,
+        );
     }
 
     public function __debugInfo(): array

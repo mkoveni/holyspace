@@ -102,6 +102,27 @@
                 persistent-hint
                 type="email"
               />
+
+              <v-checkbox
+                v-model="wantsBilling"
+                density="compact"
+                hide-details
+                label="I need the invoice made out to a company or with a VAT number"
+              />
+
+              <template v-if="wantsBilling">
+                <v-text-field v-model="billing.name" class="mt-2" label="Invoice name" maxlength="100" />
+
+                <v-textarea
+                  v-model="billing.address"
+                  auto-grow
+                  label="Invoice address"
+                  maxlength="300"
+                  rows="2"
+                />
+
+                <v-text-field v-model="billing.vatNumber" label="VAT number" maxlength="20" />
+              </template>
               <!-- Honeypot: people never see this field. -->
               <input
                 v-model="form.website"
@@ -153,6 +174,8 @@
   const widget = ref<HTMLElement>()
   const quantities = reactive<Record<string, number>>({})
   const form = reactive({ name: '', email: '', website: '' })
+  const wantsBilling = ref(false)
+  const billing = reactive({ name: '', address: '', vatNumber: '' })
   let humanToken: string | null = null,
       widgetId: string | undefined,
       requestId: string = crypto.randomUUID()
@@ -173,7 +196,7 @@
   const ready = computed(() => seats.value > 0 && seats.value <= (event.value?.maxPerOrder ?? 0) && form.name.trim() !== '' && emailOk.value)
 
   // A new request id for any change of order, so retrying the same order reuses the same one (idempotent).
-  watch(() => [{ ...quantities }, form.name, form.email], () => {
+  watch(() => [{ ...quantities }, form.name, form.email, wantsBilling.value, { ...billing }], () => {
     requestId = crypto.randomUUID()
   }, { deep: true })
 
@@ -216,6 +239,7 @@
         quantities: Object.fromEntries(chosen.value),
         name: form.name.trim(),
         email: form.email.trim(),
+        billing: wantsBilling.value ? { name: billing.name.trim(), address: billing.address.trim(), vatNumber: billing.vatNumber.trim() } : undefined,
         humanToken,
         website: form.website,
       })

@@ -138,6 +138,11 @@ const groups: NavigationGroup[] = [
         permission: 'communications.templates.read',
       },
       {
+        title: 'Email header',
+        to: '/communications/branding',
+        permission: 'communications.templates.read',
+      },
+      {
         title: 'Communications',
         to: '/communications',
         permission: 'communications.manage',
@@ -269,6 +274,7 @@ export function visibleNavigation (
           '/children/sessions',
           '/children/email-deliveries',
           '/communications/templates',
+          '/communications/branding',
           '/children/communications',
         ].includes(item.to),
       )
@@ -342,6 +348,7 @@ export function navigationIcon (to: string): string {
     '/children/communications': 'mdi-message-text-outline',
     '/children/email-deliveries': 'mdi-email-check-outline',
     '/communications/templates': 'mdi-email-edit-outline',
+    '/communications/branding': 'mdi-palette-outline',
     '/user-accounts': 'mdi-account-key-outline',
     '/roles': 'mdi-account-group-outline',
     '/permissions': 'mdi-lock-outline',

@@ -568,6 +568,16 @@ const router = createRouter({
           },
         },
         {
+          path: 'communications/branding',
+          name: 'communication-branding',
+          component: () =>
+            import('@/communications/views/BrandingView.vue'),
+          meta: {
+            title: 'Email header',
+            permission: 'communications.templates.read',
+          },
+        },
+        {
           path: 'communications',
           name: 'communications',
           component: () =>

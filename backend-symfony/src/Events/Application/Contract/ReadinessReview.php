@@ -12,6 +12,7 @@ final readonly class ReadinessReview
         public NoticeTotals $notices,
         public string $hash,
         public bool $canClose,
+        public ?TicketCounts $tickets = null,
     ) {
     }
 }

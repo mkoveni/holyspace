@@ -10,6 +10,8 @@ use App\Events\Application\Contract\EventNotificationReader;
 use App\Events\Application\Contract\EventReader;
 use App\Events\Application\Contract\OccurrenceReader;
 use App\Events\Application\Contract\RegistrationReader;
+use App\Events\Application\CreditNoteEmailEvidence;
+use App\Events\Application\CreditNoteEmails;
 use App\Events\Application\NoticeRules;
 use App\Events\Application\TicketEmailEvidence;
 use App\Events\Application\TicketEmails;
@@ -37,6 +39,7 @@ final readonly class EventNotificationEligibility implements DeliveryEligibility
         private PersonEmailDirectory $emails,
         private VisitorMessageEligibility $visitorMessages,
         private TicketEmailEvidence $ticketEmails,
+        private CreditNoteEmailEvidence $creditNoteEmails,
     ) {
     }
 
@@ -47,7 +50,7 @@ final readonly class EventNotificationEligibility implements DeliveryEligibility
 
     public function authorize(DeliverySnapshot $delivery, string $actor, string $operation): void
     {
-        if ('queue' === $operation && TicketEmails::TEMPLATE === $delivery->templateKey) {
+        if ('queue' === $operation && \in_array($delivery->templateKey, [TicketEmails::TEMPLATE, CreditNoteEmails::TEMPLATE], true)) {
             // Queued by the system after a verified ticket payment; eligible() judges the frozen evidence before every send.
             return;
         }
@@ -64,6 +67,10 @@ final readonly class EventNotificationEligibility implements DeliveryEligibility
         if (TicketEmails::TEMPLATE === $delivery->templateKey) {
             return null !== $delivery->templateVersion && TicketEmails::SYSTEM_ACTOR === $delivery->approvedBy
                 && $this->ticketEmails->stillValid($delivery->communicationId, $delivery->id, $delivery->reviewHash, $delivery->recipient, $delivery->subject, $delivery->body, $delivery->templateVersion);
+        }
+        if (CreditNoteEmails::TEMPLATE === $delivery->templateKey) {
+            return null !== $delivery->templateVersion && TicketEmails::SYSTEM_ACTOR === $delivery->approvedBy
+                && $this->creditNoteEmails->stillValid($delivery->communicationId, $delivery->id, $delivery->reviewHash, $delivery->recipient, $delivery->subject, $delivery->body, $delivery->templateVersion);
         }
         if (VisitorMessageRules::isVisitorTemplate($delivery->templateKey)) {
             return $this->visitorMessages->eligible($delivery);

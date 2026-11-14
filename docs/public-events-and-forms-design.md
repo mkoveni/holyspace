@@ -1,6 +1,6 @@
 # Public paid events, invoicing, and public/internal forms and quizzes: design
 
-Status: **Draft for business and engineering review (2026-11-13), implementation updated 2026-11-14.** Implemented: Phase 1 (Forms), Phase 2 (Yoco only, purpose-aware Payments), Phase 3 (public ticketing, ticket email, resend, public and staff screens; migrations V45, V46) and most of Phase 4 (invoices, credit notes, refund selection, door scanning, ticket report; migration V47). Still open: invoice delivery as a PDF attachment, optional buyer billing details, the roster and closeout union, the Java-style reports export, and all of Phase 5 (see 9.6). Diagrams use Mermaid
+Status: **Draft for business and engineering review (2026-11-13), implementation updated 2026-11-14.** Implemented: Phase 1 (Forms), Phase 2 (Yoco only, purpose-aware Payments), Phase 3 (public ticketing, ticket email, resend, public and staff screens; migrations V45, V46) and most of Phase 4 (invoices, credit notes, refund selection, door scanning, ticket report, optional billing details, cancelled-event refund review; migrations V47, V48). Invoice PDF attachment (V49) and credit-note emails (V50) are built too. Still open: the attendance roster union, the Java-style reports export, and all of Phase 5 (see 9.6). Diagrams use Mermaid
 (rendered by GitHub and most Markdown viewers). Target code base: `backend-symfony` (the live API the frontend proxies
 to) and `frontend`. Read `backend-symfony/AGENTS.md` first; every rule there applies to the work below.
 
@@ -1108,7 +1108,11 @@ flowchart LR
 | Door scanning | `POST .../tickets/scan` answers `ADMITTED`, `ALREADY_USED` or `REJECTED` (`TicketDoor`). Scanner dialog in the staff Ticket sales panel with camera, hardware-scanner input and a live count. | The check-in lives on `event_tickets` itself (no separate table). |
 | Refund selection | `TicketOrderSettler::refunded` now receives the amount. A full refund voids and credits every ticket. A partial refund is credited only when the voided, uncredited tickets add up to it; otherwise the amount waits in `unmatched_refund_minor` until staff void tickets (`POST .../voids`). Staff can also void first; the refund is matched when it arrives. | The design's "staff select tickets" is stored as voided tickets with no credit note, not as a separate selection record. |
 | Invoices | `event_invoice_*` and `event_credit_note*` tables, insert-only by trigger, gapless `INV`/`CN` counters, VAT-inclusive maths, issuer settings versioned by effective date (`TicketInvoices`, `GET/PUT /api/invoice-settings`). Free orders are not invoiced. | Tables are named `event_*`, not `payment_*`: Events owns them and Payments never reads them. Credit notes link to the ticket order's invoice, not to a Payments refund id. |
-| Delivery | Option 2 of 6.5: the wallet page shows the invoice and credit notes and prints to PDF. | The email does not attach a PDF. |
+| Delivery | Both options of 6.5. The wallet page shows the invoice and credit notes and prints to PDF, and the tickets email attaches the invoice as a PDF (`DeliveryAttachment`, migration V49, `TicketInvoicePdf` over a small dependency-free `SimplePdf`; no PDF library was added). | The attachment is frozen with the email and is not part of the review hash; the order is still re-judged as paid before every send. Credit notes are emailed separately (next row). |
+| Billing details | Optional `billing{name,address,vatNumber}` on the order request, stored on the order (migration V48), included in the idempotency hash, copied onto the invoice when issued (a billing name replaces the buyer's name on the document). Checkout has an opt-in section. | The invoice is the only place they appear; they are never mandatory yet. |
+| Credit note email | `CreditNoteEmails` queues one email per credit note with the credit note as a PDF (`TicketInvoicePdf::renderCreditNote`), after the refund committed: from `deliver()` for a full refund (retried by every posting attempt) and from `TicketVoids` when staff's voids match a partial refund. One per note (`event_credit_note_emails`, migration V50), frozen and re-judged by `CreditNoteEmailEvidence` before every send (recipient and content unchanged). Unlike the tickets email it does not require the order to be paid. | None. |
+| Cancelled occurrence | `TicketCancellations`, called by `OccurrenceChanges` inside the cancel transaction, moves every `PAID` and `PARTIALLY_REFUNDED` order to `REFUND_REVIEW` and audits it. Tickets are kept; unpaid holds are judged when payment arrives. | None. |
+| Closeout | `EventReadiness` adds sold, checked-in and void ticket counts to the readiness review: a `tickets` summary, a "Public tickets" check, and a term in the review fingerprint **only when the occurrence has tickets**, so existing occurrences keep their fingerprint and a closed-out occurrence goes stale if the door count changes afterwards. | The attendance roster is not unioned (9.6). |
 | Reports | `GET .../ticket-report`: orders, ticket value, fees, refunds, sold and checked-in per type, refunds awaiting review. Shown in the Ticket sales panel. | The attendance roster and the closeout still count registrations only (see 9.6). |
 
 ### 9.2 Risks
@@ -1135,11 +1139,9 @@ flowchart LR
 
 ### 9.6 Still open after this implementation
 
-1. **Roster and closeout union (5.9).** The closeout review hash and the attendance roster are keyed by registration and version. Adding ticket holders needs a design for the review fingerprint first. Until then the ticket report is the source of truth for ticket attendance.
-2. **Buyer billing details (6.4).** The order request has no `billing` object; invoices carry the buyer's name only. Needs the accountant's answer to open item 4.
-3. **PDF attachment (6.5 option 1).** Needs an attachment concept in `EmailDeliveries`.
-4. **Occurrence cancelled (5.11).** A cancelled occurrence already stops scanning; moving every paid order to `REFUND_REVIEW` automatically is not built.
-5. **Phase 5.** Security review, Yoco sandbox end to end, load check of the invoice counter, backup retention and privacy notices.
+1. **Attendance roster union (5.9).** The closeout now counts tickets (see 9.1.1). The person-keyed attendance roster still lists registrations only; ticket attendance is read from the ticket report.
+2. **Mandatory buyer details.** Billing details are optional (see 9.1.1); which ones become mandatory above a value threshold still needs the accountant's answer (open item 4).
+3. **Phase 5.** Security review, Yoco sandbox end to end, load check of the invoice counter, backup retention and privacy notices.
 
 ### 9.4 Documentation to update when building
 

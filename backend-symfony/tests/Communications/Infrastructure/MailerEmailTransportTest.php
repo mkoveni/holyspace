@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Tests\Communications\Infrastructure;
 
 use App\Communications\Application\Contract\DeliverySnapshot;
+use App\Communications\Application\EmailFrame;
 use App\Communications\Infrastructure\MailerEmailTransport;
+use App\Tests\Communications\Support\FixedBranding;
 use App\Tests\Communications\Support\RecordingMailer;
 use DateTimeImmutable;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -30,7 +32,7 @@ final class MailerEmailTransportTest extends TestCase
 
     private function transport(RecordingMailer $mailer, bool $enabled = true, bool $capture = true, string $from = 'ministry@onechurch.test', string $dsn = 'smtp://localhost:1025'): MailerEmailTransport
     {
-        return new MailerEmailTransport($mailer, $enabled, $capture, $from, $dsn);
+        return new MailerEmailTransport($mailer, $enabled, $capture, $from, $dsn, new FixedBranding(), new EmailFrame());
     }
 
     /** @return iterable<string, array{string}> */
@@ -54,7 +56,13 @@ final class MailerEmailTransportTest extends TestCase
         self::assertSame('Ministry reminder', $email->getSubject());
         self::assertSame('<11111111-1111-4111-8111-111111111111@onechurch.delivery>', $email->getHeaders()->get('Message-ID')?->getBodyAsString());
         $body = 'text/html' === $contentType ? $email->getHtmlBody() : $email->getTextBody();
-        self::assertSame('Hello guardian, welcome to ministry. Zoë', $body);
+        if ('text/html' === $contentType) {
+            self::assertStringContainsString('Hello guardian, welcome to ministry. Zoë', (string) $body);
+            self::assertStringContainsString('Grace Chapel', (string) $body);
+            self::assertStringContainsString('https://cdn.example.org/logo.png', (string) $body);
+        } else {
+            self::assertSame('Hello guardian, welcome to ministry. Zoë', $body);
+        }
         self::assertSame('text/html' === $contentType ? null : null, 'text/html' === $contentType ? $email->getTextBody() : $email->getHtmlBody());
         self::assertSame('utf-8', 'text/html' === $contentType ? $email->getHtmlCharset() : $email->getTextCharset());
     }
@@ -111,5 +119,19 @@ final class MailerEmailTransportTest extends TestCase
 
         self::assertSame(['FAILED', 'SMTP_AUTHENTICATION', false], [$auth->status, $auth->errorCode, $auth->captured]);
         self::assertSame(['UNKNOWN', 'SMTP_UNCERTAIN', false], [$other->status, $other->errorCode, $other->captured]);
+    }
+
+    public function testAttachmentsTravelWithTheMessage(): void
+    {
+        $mailer = $this->mailer();
+        $pdf = new \App\Communications\Application\Contract\DeliveryAttachment('invoice-INV-1.pdf', 'application/pdf', "%PDF-1.4\nbody\n%%EOF\n");
+        $result = $this->transport($mailer)->send($this->delivery('text/html')->withAttachments([$pdf]));
+
+        self::assertSame('SENT', $result->status);
+        $attachments = $mailer->sent[0]->getAttachments();
+        self::assertCount(1, $attachments);
+        self::assertSame('invoice-INV-1.pdf', $attachments[0]->getPreparedHeaders()->getHeaderParameter('Content-Disposition', 'filename'));
+        self::assertSame("%PDF-1.4\nbody\n%%EOF\n", $attachments[0]->getBody());
+        self::assertSame('application/pdf', $attachments[0]->getMediaType().'/'.$attachments[0]->getMediaSubtype());
     }
 }

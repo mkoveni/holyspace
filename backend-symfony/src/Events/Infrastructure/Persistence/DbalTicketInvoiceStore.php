@@ -48,9 +48,9 @@ final readonly class DbalTicketInvoiceStore implements TicketInvoiceRepository
     public function insertInvoice(array $i, DateTimeImmutable $at): void
     {
         $this->connection->executeStatement(
-            'INSERT INTO event_invoices (id, number, title, ticket_order_id, settings_id, issued_on, buyer_name, event_title, subtotal_minor, fee_minor, vat_minor, total_minor, vat_rate_bp, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            [$i['id'], $i['number'], $i['title'], $i['orderId'], $i['settingsId'], $i['issuedOn'], $i['buyerName'], $i['eventTitle'], $i['subtotalMinor'], $i['feeMinor'], $i['vatMinor'], $i['totalMinor'], $i['vatRateBp'], Timestamps::toDatabase($at)],
+            'INSERT INTO event_invoices (id, number, title, ticket_order_id, settings_id, issued_on, buyer_name, buyer_address, buyer_vat_number, event_title, subtotal_minor, fee_minor, vat_minor, total_minor, vat_rate_bp, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [$i['id'], $i['number'], $i['title'], $i['orderId'], $i['settingsId'], $i['issuedOn'], $i['buyerName'], $i['buyerAddress'], $i['buyerVatNumber'], $i['eventTitle'], $i['subtotalMinor'], $i['feeMinor'], $i['vatMinor'], $i['totalMinor'], $i['vatRateBp'], Timestamps::toDatabase($at)],
         );
         foreach ($i['lines'] as $position => $line) {
             $this->connection->executeStatement(
@@ -108,6 +108,30 @@ final readonly class DbalTicketInvoiceStore implements TicketInvoiceRepository
         }
 
         return $notes;
+    }
+
+    public function creditNotesWithoutEmail(string $orderId): array
+    {
+        return array_map('strval', $this->connection->fetchFirstColumn(
+            'SELECT n.id FROM event_credit_notes n JOIN event_invoices i ON i.id = n.invoice_id
+             WHERE i.ticket_order_id = ? AND NOT EXISTS (SELECT 1 FROM event_credit_note_emails e WHERE e.credit_note_id = n.id) ORDER BY n.created_at, n.number',
+            [$orderId],
+        ));
+    }
+
+    public function recordCreditEmail(string $id, string $creditNoteId, string $orderId, string $deliveryId, string $reviewHash, DateTimeImmutable $at): void
+    {
+        $this->connection->executeStatement(
+            'INSERT INTO event_credit_note_emails (id, credit_note_id, order_id, delivery_id, review_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+            [$id, $creditNoteId, $orderId, $deliveryId, $reviewHash, Timestamps::toDatabase($at)],
+        );
+    }
+
+    public function creditEmailById(string $id): ?array
+    {
+        $r = $this->connection->fetchAssociative('SELECT credit_note_id, order_id, delivery_id, review_hash FROM event_credit_note_emails WHERE id = ?', [$id]);
+
+        return false === $r ? null : ['creditNoteId' => (string) $r['credit_note_id'], 'orderId' => (string) $r['order_id'], 'deliveryId' => (string) $r['delivery_id'], 'reviewHash' => trim((string) $r['review_hash'])];
     }
 
     /**

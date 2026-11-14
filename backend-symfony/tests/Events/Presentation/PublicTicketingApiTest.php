@@ -294,6 +294,27 @@ final class PublicTicketingApiTest extends PaymentApiTestCase
         self::assertSame(0, $this->rows('event_tickets'));
     }
 
+    public function testCancellingTheOccurrenceMovesPaidOrdersToRefundReviewAndKeepsTheMoney(): void
+    {
+        [$id] = $this->buy();
+        $total = (int) $this->connection->fetchOne('SELECT total_minor FROM event_ticket_orders WHERE id = ?', [$id]);
+        self::assertSame(204, $this->event($id, 'PAID', 'charge_before_cancel', $total));
+        self::assertSame('PAID', $this->storedStatus($id));
+        [$open] = $this->buy();
+
+        $draft = ['occurrenceId' => $this->occurrence, 'expectedVersion' => (int) $this->connection->fetchOne('SELECT version FROM event_occurrences WHERE id = ?', [$this->occurrence]), 'action' => 'CANCEL', 'scope' => 'THIS'];
+        $this->call('POST', '/api/events/occurrences/preview', $this->admin, ['draft' => $draft]);
+        self::assertSame(200, $this->code(), $this->body());
+        $this->call('POST', '/api/events/occurrences/cancel', $this->admin, ['draft' => $draft, 'reviewHash' => (string) $this->json()['hash'], 'reason' => 'Speaker unwell']);
+        self::assertSame(204, $this->code(), $this->body());
+
+        self::assertSame('REFUND_REVIEW', $this->storedStatus($id));
+        self::assertSame(1, $this->rows('event_tickets', "order_id = '$id'"), 'the tickets are kept for the refund');
+        self::assertSame(1, $this->rows('event_audit', "target_id = '$id' AND action = 'TICKET_EVENT_CANCELLED'"));
+        self::assertSame('RESERVED', $this->storedStatus($open), 'an unpaid hold is judged when its payment arrives');
+        self::assertSame(0, $this->rows('event_credit_notes'), 'cancelling never moves money');
+    }
+
     public function testAPaymentOfTheWrongAmountIsNotHonoured(): void
     {
         [$id] = $this->buy();
@@ -428,6 +449,29 @@ final class PublicTicketingApiTest extends PaymentApiTestCase
         return $id;
     }
 
+    public function testThePaidTicketsEmailCarriesTheInvoiceAsAPdfAndAFreeOrderCarriesNone(): void
+    {
+        $id = $this->paid(2);
+        $delivery = (string) $this->connection->fetchOne('SELECT delivery_id FROM event_ticket_emails WHERE order_id = ?', [$id]);
+        $this->processor()->dispatch($delivery);
+        $sent = $this->transport()->sent[0];
+        self::assertCount(1, $sent->attachments);
+        $pdf = $sent->attachments[0];
+        $invoice = $this->wallet($id)['documents'];
+        self::assertSame('invoice-'.$invoice['number'].'.pdf', $pdf->filename);
+        self::assertSame('application/pdf', $pdf->contentType);
+        self::assertStringStartsWith('%PDF-', $pdf->content);
+        self::assertStringContainsString($invoice['number'], $pdf->content, 'the number is in the file');
+        self::assertSame(\App\Events\Application\TicketInvoicePdf::render($invoice), $pdf->content, 'the file is the stored snapshot, formatted');
+
+        $this->transport()->sent = [];
+        $free = $this->type('Child', 0);
+        $this->call('POST', "/api/public/events/{$this->occurrence}/orders", null, $this->payload([$free => 1]));
+        $freeId = (string) $this->json()['id'];
+        $this->processor()->dispatch((string) $this->connection->fetchOne('SELECT delivery_id FROM event_ticket_emails WHERE order_id = ?', [$freeId]));
+        self::assertSame([], $this->transport()->sent[0]->attachments, 'a free order has no invoice to attach');
+    }
+
     public function testAPaidOrderQueuesOneTicketsEmailWithAWalletLinkInTheFragment(): void
     {
         $id = $this->paid(2);
@@ -512,6 +556,29 @@ final class PublicTicketingApiTest extends PaymentApiTestCase
         self::assertSame(1, $this->rows('event_invoices', "ticket_order_id = '$first'"), 'a repeated payment notification issues nothing more');
     }
 
+    public function testBillingDetailsGivenAtCheckoutAppearOnTheInvoiceAndAnOrderWithoutThemUsesTheBuyersName(): void
+    {
+        $this->call('POST', "/api/public/events/{$this->occurrence}/orders", null, $this->payload([$this->general => 1]) + ['billing' => ['name' => ' Mabasa   Trading (Pty) Ltd ', 'address' => '5 Main St, Pretoria', 'vatNumber' => '4123456789']]);
+        self::assertSame(201, $this->code(), $this->body());
+        $id = (string) $this->json()['id'];
+        $total = (int) $this->connection->fetchOne('SELECT total_minor FROM event_ticket_orders WHERE id = ?', [$id]);
+        self::assertSame(204, $this->event($id, 'PAID', 'charge_billing', $total));
+        $buyer = $this->wallet($id)['documents']['buyer'];
+        self::assertSame(['name' => 'Mabasa Trading (Pty) Ltd', 'address' => '5 Main St, Pretoria', 'vatNumber' => '4123456789'], $buyer);
+
+        $plain = $this->wallet($this->paid(1))['documents']['buyer'];
+        self::assertSame(['name' => 'Thandi Mabasa', 'address' => '', 'vatNumber' => ''], $plain);
+    }
+
+    public function testBillingDetailsMustBeTextOfBoundedLength(): void
+    {
+        $this->call('POST', "/api/public/events/{$this->occurrence}/orders", null, $this->payload([$this->general => 1]) + ['billing' => ['name' => ['x'], 'address' => '', 'vatNumber' => '']]);
+        self::assertSame(400, $this->code(), $this->body());
+        $this->call('POST', "/api/public/events/{$this->occurrence}/orders", null, $this->payload([$this->general => 1]) + ['billing' => ['name' => '', 'address' => str_repeat('a', 301), 'vatNumber' => '']]);
+        self::assertSame(400, $this->code(), $this->body());
+        self::assertSame(0, $this->rows('event_ticket_orders'));
+    }
+
     public function testAFreeOrderIsNotInvoiced(): void
     {
         $free = $this->type('Child', 0);
@@ -557,6 +624,53 @@ final class PublicTicketingApiTest extends PaymentApiTestCase
         self::assertSame($total, $notes[0]['totalMinor']);
         self::assertSame($total, array_sum(array_column($notes[0]['lines'], 'lineMinor')));
         self::assertSame(2, $this->rows('event_tickets', "order_id = '$id' AND credit_note_id IS NOT NULL"));
+    }
+
+    public function testAFullRefundEmailsTheCreditNoteOnceWithItsPdf(): void
+    {
+        $id = $this->paid(2);
+        $total = (int) $this->connection->fetchOne('SELECT total_minor FROM event_ticket_orders WHERE id = ?', [$id]);
+        $this->event($id, 'REFUNDED', 'refund_email', $total);
+        self::assertSame(1, $this->rows('event_credit_note_emails', "order_id = '$id'"));
+        $this->event($id, 'REFUNDED', 'refund_email', $total);
+        self::assertSame(1, $this->rows('event_credit_note_emails', "order_id = '$id'"), 'a repeated notification emails nothing more');
+
+        $transport = $this->transport();
+        $transport->reset();
+        $transport->enabled = true;
+        $transport->capture = true;
+        $this->processor()->dispatch((string) $this->connection->fetchOne('SELECT delivery_id FROM event_credit_note_emails WHERE order_id = ?', [$id]));
+        self::assertCount(1, $transport->sent, 'it is sent even though the order is no longer paid');
+        $sent = $transport->sent[0];
+        $note = $this->wallet($id)['documents']['creditNotes'][0];
+        self::assertSame('buyer@example.org', $sent->recipient);
+        self::assertStringContainsString($note['number'], $sent->subject);
+        self::assertSame('credit-note-'.$note['number'].'.pdf', $sent->attachments[0]->filename);
+        self::assertStringStartsWith('%PDF-', $sent->attachments[0]->content);
+        self::assertSame(\App\Events\Application\TicketInvoicePdf::renderCreditNote($this->wallet($id)['documents'], $note), $sent->attachments[0]->content);
+    }
+
+    public function testChangingTheBuyersAddressBlocksAFrozenCreditNoteEmail(): void
+    {
+        $id = $this->paid(1);
+        $this->event($id, 'REFUNDED', 'refund_block', (int) $this->connection->fetchOne('SELECT total_minor FROM event_ticket_orders WHERE id = ?', [$id]));
+        $delivery = (string) $this->connection->fetchOne('SELECT delivery_id FROM event_credit_note_emails WHERE order_id = ?', [$id]);
+        $this->transport()->sent = [];
+        $this->connection->executeStatement("UPDATE communication_email_deliveries SET recipient = 'someone.else@example.org' WHERE id = ?", [$delivery]);
+        $this->processor()->dispatch($delivery);
+        self::assertSame([], $this->transport()->sent);
+        self::assertSame('BLOCKED', (string) $this->connection->fetchOne('SELECT status FROM communication_email_deliveries WHERE id = ?', [$delivery]));
+    }
+
+    public function testAPartialRefundCreditNoteIsEmailedWhenStaffMatchTheVoids(): void
+    {
+        $id = $this->paid(2);
+        $ticket = $this->staffTickets($id)[0]['id'];
+        $this->event($id, 'REFUNDED', 'refund_partial_email', 20000);
+        self::assertSame(0, $this->rows('event_credit_note_emails'), 'nothing to email until the tickets are chosen');
+        $this->call('POST', "/api/events/occurrences/{$this->occurrence}/ticket-orders/$id/voids", $this->admin, ['ticketIds' => [$ticket]]);
+        self::assertTrue($this->json()['matched']);
+        self::assertSame(1, $this->rows('event_credit_note_emails', "order_id = '$id'"));
     }
 
     public function testAPartialRefundWaitsForStaffToChooseTheTicketsThenIsCredited(): void
@@ -625,6 +739,28 @@ final class PublicTicketingApiTest extends PaymentApiTestCase
     private function scan(string $code, ?string $token = null, ?string $occurrence = null): void
     {
         $this->call('POST', '/api/events/occurrences/'.($occurrence ?? $this->occurrence).'/tickets/scan', $token ?? $this->admin, ['code' => $code]);
+    }
+
+    public function testCloseoutReadinessCountsTicketHoldersAndTheReviewHashChangesWithThem(): void
+    {
+        $url = "/api/events/occurrences/{$this->occurrence}/readiness";
+        $this->call('GET', $url, $this->admin);
+        self::assertSame(200, $this->code(), $this->body());
+        $before = $this->json();
+        self::assertNull($before['review']['tickets'] ?? null, 'no tickets sold, nothing to show');
+        self::assertNotContains('tickets', array_column($before['checks'], 'key'));
+
+        [, $code] = $this->ticketToScan();
+        $this->call('GET', $url, $this->admin);
+        $sold = $this->json();
+        self::assertSame(['sold' => 1, 'checkedIn' => 0, 'void' => 0], $sold['review']['tickets']);
+        self::assertContains('tickets', array_column($sold['checks'], 'key'));
+        self::assertNotSame($before['review']['hash'], $sold['review']['hash']);
+
+        $this->scan($code);
+        $this->call('GET', $url, $this->admin);
+        self::assertSame(['sold' => 1, 'checkedIn' => 1, 'void' => 0], $this->json()['review']['tickets']);
+        self::assertNotSame($sold['review']['hash'], $this->json()['review']['hash'], 'a reviewed closeout goes stale when the door count moves');
     }
 
     public function testScanningAdmitsATicketOnceThenReportsItAsUsed(): void

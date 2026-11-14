@@ -34,6 +34,10 @@ services:
     environment:
       DATABASE_URL: postgresql://onechurch:${DB_PASSWORD:-development-only}@database:5432/onechurch_symfony?serverVersion=18&charset=utf8
       MAILER_DSN: smtp://mailpit:1025
+      # Local test inbox: Mailpit UI at http://localhost:8026. Capture refuses any mail host except mailpit/localhost.
+      COMMUNICATIONS_EMAIL_ENABLED: "true"
+      COMMUNICATIONS_EMAIL_CAPTURE: "true"
+      COMMUNICATIONS_EMAIL_FROM: no-reply@onechurch.test
     volumes:
       - .:/app
     ports:
@@ -41,6 +45,27 @@ services:
     depends_on:
       database:
         condition: service_healthy
+
+  # Runs the scheduler (email dispatch every 15 seconds, ticket hold expiry, purges). Without it queued mail never leaves the queue.
+  worker:
+    build:
+      context: docker
+    working_dir: /app
+    command: php bin/console messenger:consume scheduler_default --time-limit=3600 -vv
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://onechurch:${DB_PASSWORD:-development-only}@database:5432/onechurch_symfony?serverVersion=18&charset=utf8
+      MAILER_DSN: smtp://mailpit:1025
+      COMMUNICATIONS_EMAIL_ENABLED: "true"
+      COMMUNICATIONS_EMAIL_CAPTURE: "true"
+      COMMUNICATIONS_EMAIL_FROM: no-reply@onechurch.test
+    volumes:
+      - .:/app
+    depends_on:
+      database:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
 
 volumes:
   postgres_data:

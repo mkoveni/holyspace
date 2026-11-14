@@ -21,6 +21,17 @@ export interface TemplateDraft {
 export interface RenderedEmail {
   subject: string
   html: string
+  /** The message inside the configured header and footer, as recipients see it (previews only). */
+  framedHtml?: string
+}
+export interface EmailBranding {
+  appName: string
+  logoUrl: string | null
+  tagline: string | null
+  accentColor: string
+  headerStyle: 'BRAND' | 'LIGHT'
+  footerText: string | null
+  version: number
 }
 export interface TemplateRevision extends RenderedEmail {
   version: number
@@ -71,6 +82,30 @@ export const templatesApi = {
     return (
       await useApi().get<TemplateRevision[]>(`${root}/${id}/revisions`, {
         params: { limit: 25, offset },
+      })
+    ).data
+  },
+}
+const brandingRoot = '/api/communications/branding'
+export const brandingApi = {
+  async get () {
+    return (await useApi().get<EmailBranding>(brandingRoot)).data
+  },
+  async save (branding: EmailBranding) {
+    const { version, ...fields } = branding
+    return (
+      await useApi().put<{ version: number }>(brandingRoot, {
+        ...fields,
+        expectedVersion: version,
+      })
+    ).data
+  },
+  async preview (branding: EmailBranding) {
+    const { version, ...fields } = branding
+    return (
+      await useApi().post<{ html: string }>(`${brandingRoot}/preview`, {
+        ...fields,
+        expectedVersion: version,
       })
     ).data
   },

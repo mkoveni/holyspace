@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Events\Application;
 
+use App\Communications\Application\Contract\DeliveryAttachment;
 use App\Communications\Application\Contract\DeliverySnapshot;
 use App\Communications\Application\Contract\EmailDeliveries;
 use App\Communications\Application\Contract\EmailTemplates;
@@ -41,6 +42,7 @@ final readonly class TicketEmails
         private UnitOfWork $transactions,
         private ClockInterface $clock,
         private IdGenerator $ids,
+        private TicketInvoices $invoices,
         private string $publicUrl,
     ) {
     }
@@ -67,6 +69,7 @@ final readonly class TicketEmails
                 $id = $this->ids->uuid();
                 $delivery = $this->ids->uuid();
                 $now = $this->clock->now();
+                $attachments = $this->invoiceAttachment($order->id);
                 $hash = self::hash($order->id, $recipient, $rendered->subject, $rendered->html, $rendered->version);
                 $this->tickets->recordEmail($id, $order->id, $delivery, $hash, $now);
                 $this->deliveries->queue('events', new DeliverySnapshot(
@@ -93,6 +96,7 @@ final readonly class TicketEmails
                     'text/html',
                     self::TEMPLATE,
                     $rendered->version,
+                    $attachments,
                 ));
                 $this->tickets->audit($order->id, 'TICKET_EMAIL_QUEUED', $again ? 'Tickets email queued again (resend).' : 'Tickets email queued for the buyer.', $now);
 
@@ -102,6 +106,23 @@ final readonly class TicketEmails
             // Retried by the next posting attempt or a resend; the verified payment is never undone by an email problem.
             return false;
         }
+    }
+
+    /**
+     * The invoice as a PDF, frozen with the email. A free order has no invoice and sends none. The file is not part of the
+     * review hash: it is insert-only once queued, and the order is re-judged as still paid before every send.
+     *
+     * @return list<DeliveryAttachment>
+     */
+    private function invoiceAttachment(string $orderId): array
+    {
+        $document = $this->invoices->documentsOf($orderId);
+        if (null === $document) {
+            return [];
+        }
+        $number = preg_replace('/[^A-Za-z0-9._-]/', '', (string) $document['number']);
+
+        return [new DeliveryAttachment('invoice-'.$number.'.pdf', DeliveryAttachment::PDF, TicketInvoicePdf::render($document))];
     }
 
     public static function deliverable(TicketOrder $order): bool

@@ -18,9 +18,11 @@ use App\Events\Application\Contract\ReadinessCheck;
 use App\Events\Application\Contract\ReadinessReview;
 use App\Events\Application\Contract\ReadinessView;
 use App\Events\Application\Contract\RegistrationReader;
+use App\Events\Application\Contract\TicketCounts;
 use App\Events\Application\Contract\VenueReader;
 use App\Events\Domain\EventException;
 use App\Events\Domain\EventRules;
+use App\Events\Domain\Repository\TicketRepository;
 use App\IdentityAccess\Application\Contract\AccountNames;
 use App\Volunteering\Application\Contract\ActivityStaffing;
 use Psr\Clock\ClockInterface;
@@ -44,6 +46,7 @@ final readonly class EventReadiness
         private DeliveryReader $deliveries,
         private ActivityStaffing $staffing,
         private AccountNames $accounts,
+        private TicketRepository $tickets,
         private ClockInterface $clock,
     ) {
     }
@@ -85,6 +88,11 @@ final readonly class EventReadiness
             $this->closeouts->currentReminderBookings($occurrenceId),
             $complete,
         );
+        $door = $this->tickets->scanCounts($occurrenceId);
+        $tickets = new TicketCounts($door['issued'] + $door['checkedIn'], $door['checkedIn'], $door['void']);
+        // Ticket holders are part of what the closeout reviewed, but only when there are any: an occurrence without public
+        // tickets keeps exactly the fingerprint it always had.
+        $ticketPart = $tickets->any() ? ['tickets:'.$tickets->sold.':'.$tickets->checkedIn.':'.$tickets->void] : [];
         $hash = Fingerprint::of(
             $o->version,
             $event->version,
@@ -93,9 +101,10 @@ final readonly class EventReadiness
             $this->closeouts->attendanceRevision($occurrenceId),
             JavaText::notices($notices),
             JavaText::ids($revisions),
+            ...$ticketPart,
         );
 
-        return new ReadinessReview($o, $counts, $notices, $hash, $complete && ('CANCELLED' === $o->status || $now >= $o->endsAt));
+        return new ReadinessReview($o, $counts, $notices, $hash, $complete && ('CANCELLED' === $o->status || $now >= $o->endsAt), $tickets);
     }
 
     public function view(string $occurrenceId): ReadinessView
@@ -138,6 +147,10 @@ final readonly class EventReadiness
                 $notices->pending.' pending · '.$notices->failed.' need attention · '.$notices->captured.' captured locally'.($notices->complete ? '' : ' · More than 10,000 notices: summary incomplete'),
             ),
         ];
+        if ($review->tickets?->any()) {
+            $t = $review->tickets;
+            $checks[] = new ReadinessCheck('tickets', 'Public tickets', 'READY', $t->sold.' sold · '.$t->checkedIn.' checked in · '.($t->sold - $t->checkedIn).' not scanned · '.$t->void.' void');
+        }
 
         return new ReadinessView($checks, $team, $review, $closeout, 'CLOSED' === $closeout->status && $closeout->reviewHash !== $review->hash, $this->clock->now());
     }

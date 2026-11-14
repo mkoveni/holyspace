@@ -24,7 +24,7 @@ interface TicketOrderSettlement
     public function refunded(string $ticketOrderId, bool $full, int $amountMinor): string;
 
     /**
-     * Queues the tickets email of a paid order once, in its own transaction, after the payment has committed. A failure to
+     * Queues the tickets email of a paid order once, and the email of each credit note not yet sent, in its own transaction, after the payment has committed. A failure to
      * queue never undoes the verified payment: the next posting attempt retries it. Safe to call repeatedly.
      */
     public function deliver(string $ticketOrderId): void;

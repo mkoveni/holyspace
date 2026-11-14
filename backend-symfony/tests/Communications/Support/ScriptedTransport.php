@@ -19,6 +19,9 @@ final class ScriptedTransport implements EmailTransport
     /** @var list<string> recipient|subject|message id */
     public array $sent = [];
 
+    /** @var list<\App\Communications\Application\Contract\DeliveryAttachment> the files of the latest send */
+    public array $attachments = [];
+
     public function __construct()
     {
         $this->result = new TransportResult('SENT', '', false);
@@ -31,6 +34,7 @@ final class ScriptedTransport implements EmailTransport
 
     public function send(DeliverySnapshot $delivery): TransportResult
     {
+        $this->attachments = $delivery->attachments;
         $this->sent[] = $delivery->recipient.'|'.$delivery->subject.'|'.$delivery->messageId;
 
         return $this->result;

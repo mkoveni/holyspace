@@ -48,10 +48,22 @@ interface TicketRepository
 
     public function insert(TicketOrder $order): bool;
 
+    public function saveBilling(string $orderId, string $name, string $address, string $vatNumber): void;
+
+    /** @return array{name: string, address: string, vatNumber: string} blank fields when the buyer gave none */
+    public function billingOf(string $orderId): array;
+
     public function setStatus(string $orderId, string $status, ?DateTimeImmutable $paidAt = null): void;
 
     /** @param list<array{id: string, lineId: string, codeHash: string, holder: string}> $tickets */
     public function issue(string $orderId, array $tickets): void;
+
+    /**
+     * Moves the occurrence's paid and partially refunded orders to REFUND_REVIEW (tickets stay as they are) and returns their ids.
+     *
+     * @return list<string>
+     */
+    public function flagPaidForRefund(string $occurrenceId): array;
 
     public function voidAll(string $orderId): void;
 

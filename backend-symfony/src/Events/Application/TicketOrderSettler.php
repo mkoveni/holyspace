@@ -17,7 +17,7 @@ use Psr\Clock\ClockInterface;
  */
 final readonly class TicketOrderSettler implements TicketOrderSettlement
 {
-    public function __construct(private TicketRepository $tickets, private TicketIssuer $issuer, private ClockInterface $clock, private TicketEmails $emails, private TicketInvoices $invoices)
+    public function __construct(private TicketRepository $tickets, private TicketIssuer $issuer, private ClockInterface $clock, private TicketEmails $emails, private TicketInvoices $invoices, private CreditNoteEmails $creditNotes)
     {
     }
 
@@ -136,6 +136,7 @@ final readonly class TicketOrderSettler implements TicketOrderSettlement
     public function deliver(string $ticketOrderId): void
     {
         $this->emails->queueFor($ticketOrderId);
+        $this->creditNotes->queueMissing($ticketOrderId);
     }
 
     public function released(string $ticketOrderId): void

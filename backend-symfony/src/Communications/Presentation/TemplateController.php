@@ -8,6 +8,7 @@ use App\Communications\Application\Command\ArchiveTemplate\ArchiveTemplateComman
 use App\Communications\Application\Command\CreateTemplate\CreateTemplateCommand;
 use App\Communications\Application\Command\PublishTemplate\PublishTemplateCommand;
 use App\Communications\Application\Command\UpdateTemplate\UpdateTemplateCommand;
+use App\Communications\Application\Contract\EmailBrandings;
 use App\Communications\Application\Contract\TemplateRevision;
 use App\Communications\Application\Contract\TemplateView;
 use App\Communications\Application\Query\GetTemplate\GetTemplateHandler;
@@ -18,6 +19,7 @@ use App\Communications\Application\Query\ListTemplates\ListTemplatesHandler;
 use App\Communications\Application\Query\ListTemplates\ListTemplatesQuery;
 use App\Communications\Application\Query\PreviewTemplate\PreviewTemplateHandler;
 use App\Communications\Application\Query\PreviewTemplate\PreviewTemplateQuery;
+use App\Communications\Application\EmailFrame;
 use App\Communications\Presentation\Request\ChangeTemplateRequest;
 use App\Communications\Presentation\Request\DraftTemplateRequest;
 use App\Communications\Presentation\Request\EditTemplateRequest;
@@ -44,6 +46,8 @@ final readonly class TemplateController
         private GetTemplateHandler $get,
         private ListTemplateRevisionsHandler $revisions,
         private PreviewTemplateHandler $preview,
+        private EmailBrandings $brandings,
+        private EmailFrame $frame,
     ) {
     }
 
@@ -86,7 +90,7 @@ final readonly class TemplateController
             array_map('strval', $request->values ?? throw new BadRequestException('Values are required.')),
         ));
 
-        return new JsonResponse(['subject' => $rendered->subject, 'html' => $rendered->html]);
+        return new JsonResponse(['subject' => $rendered->subject, 'html' => $rendered->html, 'framedHtml' => $this->frame->render($this->brandings->current(), $rendered->subject, $rendered->html)]);
     }
 
     #[IsGranted('communications.templates.read')]

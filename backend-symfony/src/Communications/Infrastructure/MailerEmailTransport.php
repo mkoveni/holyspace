@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Communications\Infrastructure;
 
 use App\Communications\Application\Contract\DeliverySnapshot;
+use App\Communications\Application\Contract\EmailBrandings;
+use App\Communications\Application\EmailFrame;
 use App\Communications\Application\Contract\EmailTransport;
 use App\Communications\Application\Contract\TransportConfiguration;
 use App\Communications\Application\Contract\TransportResult;
@@ -15,7 +17,7 @@ use Symfony\Component\Mime\Email;
 use Symfony\Component\Mime\Exception\ExceptionInterface as MimeException;
 
 /**
- * Sends one reviewed message to one reviewed recipient through Symfony Mailer with a stable Message-ID. In capture
+ * Sends one reviewed message (HTML framed with the configured header and footer at send time, so the approved content is never altered) to one reviewed recipient through Symfony Mailer with a stable Message-ID. In capture
  * mode it refuses any host except a local test inbox, so test mail can never leave the machine.
  */
 final readonly class MailerEmailTransport implements EmailTransport
@@ -28,6 +30,8 @@ final readonly class MailerEmailTransport implements EmailTransport
         private bool $capture,
         private string $from,
         private string $mailerDsn,
+        private EmailBrandings $brandings,
+        private EmailFrame $frame,
     ) {
     }
 
@@ -49,7 +53,12 @@ final readonly class MailerEmailTransport implements EmailTransport
                 ->from(new Address($this->from))
                 ->to(new Address($delivery->recipient))
                 ->subject($delivery->subject);
-            'text/html' === $delivery->contentType ? $email->html($delivery->body, 'utf-8') : $email->text($delivery->body, 'utf-8');
+            'text/html' === $delivery->contentType
+                ? $email->html($this->frame->render($this->brandings->current(), $delivery->subject, $delivery->body), 'utf-8')
+                : $email->text($delivery->body, 'utf-8');
+            foreach ($delivery->attachments as $attachment) {
+                $email->attach($attachment->content, $attachment->filename, $attachment->contentType);
+            }
             $email->getHeaders()->addIdHeader('Message-ID', trim($delivery->messageId, '<>'));
             $this->mailer->send($email);
 
