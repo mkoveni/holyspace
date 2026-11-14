@@ -6,10 +6,10 @@ namespace App\Communications\Infrastructure;
 
 use App\Communications\Application\Contract\DeliverySnapshot;
 use App\Communications\Application\Contract\EmailBrandings;
-use App\Communications\Application\EmailFrame;
 use App\Communications\Application\Contract\EmailTransport;
 use App\Communications\Application\Contract\TransportConfiguration;
 use App\Communications\Application\Contract\TransportResult;
+use App\Communications\Application\EmailFrame;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Symfony\Component\Mailer\MailerInterface;
 use Symfony\Component\Mime\Address;
