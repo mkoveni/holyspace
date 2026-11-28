@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Payments\Infrastructure;
 
-use App\Events\Application\Contract\TicketOrderSettlement;
+use App\Events\Ticketing\Application\Contract\TicketOrderSettlement;
 use App\Payments\Application\Contract\PurposeSettlement;
 use App\Payments\Domain\Charge;
 use App\Payments\Domain\PaymentOrder;

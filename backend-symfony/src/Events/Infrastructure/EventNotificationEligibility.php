@@ -10,11 +10,8 @@ use App\Events\Application\Contract\EventNotificationReader;
 use App\Events\Application\Contract\EventReader;
 use App\Events\Application\Contract\OccurrenceReader;
 use App\Events\Application\Contract\RegistrationReader;
-use App\Events\Application\CreditNoteEmailEvidence;
-use App\Events\Application\CreditNoteEmails;
+use App\Events\Application\Contract\SystemDeliveryEvidence;
 use App\Events\Application\NoticeRules;
-use App\Events\Application\TicketEmailEvidence;
-use App\Events\Application\TicketEmails;
 use App\Events\Application\VisitorMessageRules;
 use App\IdentityAccess\Application\Contract\PermissionChecker;
 use App\IdentityAccess\Application\Contract\ResponsibleAccountDirectory;
@@ -38,8 +35,8 @@ final readonly class EventNotificationEligibility implements DeliveryEligibility
         private PersonDirectory $people,
         private PersonEmailDirectory $emails,
         private VisitorMessageEligibility $visitorMessages,
-        private TicketEmailEvidence $ticketEmails,
-        private CreditNoteEmailEvidence $creditNoteEmails,
+        /** @var iterable<SystemDeliveryEvidence> */
+        private iterable $systemEvidence = [],
     ) {
     }
 
@@ -50,8 +47,8 @@ final readonly class EventNotificationEligibility implements DeliveryEligibility
 
     public function authorize(DeliverySnapshot $delivery, string $actor, string $operation): void
     {
-        if ('queue' === $operation && \in_array($delivery->templateKey, [TicketEmails::TEMPLATE, CreditNoteEmails::TEMPLATE], true)) {
-            // Queued by the system after a verified ticket payment; eligible() judges the frozen evidence before every send.
+        if ('queue' === $operation && null !== $this->evidenceFor($delivery->templateKey)) {
+            // Queued by the system (for example after a verified ticket payment); eligible() judges the frozen evidence before every send.
             return;
         }
         if ('queue' === $operation && VisitorMessageRules::isVisitorTemplate($delivery->templateKey)) {
@@ -64,13 +61,9 @@ final readonly class EventNotificationEligibility implements DeliveryEligibility
 
     public function eligible(DeliverySnapshot $delivery, DateTimeImmutable $at): bool
     {
-        if (TicketEmails::TEMPLATE === $delivery->templateKey) {
-            return null !== $delivery->templateVersion && TicketEmails::SYSTEM_ACTOR === $delivery->approvedBy
-                && $this->ticketEmails->stillValid($delivery->communicationId, $delivery->id, $delivery->reviewHash, $delivery->recipient, $delivery->subject, $delivery->body, $delivery->templateVersion);
-        }
-        if (CreditNoteEmails::TEMPLATE === $delivery->templateKey) {
-            return null !== $delivery->templateVersion && TicketEmails::SYSTEM_ACTOR === $delivery->approvedBy
-                && $this->creditNoteEmails->stillValid($delivery->communicationId, $delivery->id, $delivery->reviewHash, $delivery->recipient, $delivery->subject, $delivery->body, $delivery->templateVersion);
+        $evidence = $this->evidenceFor($delivery->templateKey);
+        if (null !== $evidence) {
+            return $evidence->stillValid($delivery);
         }
         if (VisitorMessageRules::isVisitorTemplate($delivery->templateKey)) {
             return $this->visitorMessages->eligible($delivery);
@@ -102,5 +95,16 @@ final readonly class EventNotificationEligibility implements DeliveryEligibility
         }
 
         return false;
+    }
+
+    private function evidenceFor(?string $templateKey): ?SystemDeliveryEvidence
+    {
+        foreach ($this->systemEvidence as $evidence) {
+            if (\in_array($templateKey, $evidence->templates(), true)) {
+                return $evidence;
+            }
+        }
+
+        return null;
     }
 }

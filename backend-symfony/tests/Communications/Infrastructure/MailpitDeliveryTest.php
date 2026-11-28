@@ -7,7 +7,7 @@ namespace App\Tests\Communications\Infrastructure;
 use App\Communications\Application\Contract\DeliveryAttachment;
 use App\Communications\Application\Contract\DeliverySnapshot;
 use App\Communications\Infrastructure\MailerEmailTransport;
-use App\Events\Application\TicketInvoicePdf;
+use App\Events\Ticketing\Application\TicketInvoicePdf;
 use DateTimeImmutable;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Mailer\Mailer;

@@ -75,4 +75,19 @@ final class BoundaryRulesTest extends TestCase
     {
         self::assertSame([], BoundaryRules::moduleViolations('ChildrenMinistry', 'Sessions', 'use App\People\Domain\Person;'));
     }
+
+    public function testEventsNeverImportsTicketingButTicketingMayUseEventsDomainAndContracts(): void
+    {
+        $core = "use App\\Events\\Application\\EventReadiness;\nuse App\\Events\\Ticketing\\Application\\TicketEmails;\nuse App\\Events\\Ticketing\\Application\\Contract\\TicketCatalog;";
+        self::assertSame([
+            'use App\\Events\\Ticketing\\Application\\TicketEmails',
+            'use App\\Events\\Ticketing\\Application\\Contract\\TicketCatalog',
+        ], BoundaryRules::ticketingViolations('Application/OccurrenceChanges.php', $core));
+
+        $ticketing = "use App\\Events\\Domain\\EventException;\nuse App\\Events\\Application\\Contract\\EventJournal;\nuse App\\Events\\Ticketing\\Domain\\TicketOrder;\nuse App\\Events\\Application\\EventReadiness;\nuse App\\Events\\Infrastructure\\EventTemplatePolicy;";
+        self::assertSame([
+            'use App\\Events\\Application\\EventReadiness',
+            'use App\\Events\\Infrastructure\\EventTemplatePolicy',
+        ], BoundaryRules::ticketingViolations('Ticketing/Application/TicketEmails.php', $ticketing));
+    }
 }

@@ -42,6 +42,11 @@ services:
             tags: ['events.movement_policy']
         App\Events\Application\Contract\OccurrenceScheduleListener:
             tags: ['events.schedule_listener']
+        # Events knows nothing of ticketing; the Ticketing module plugs into these (see tests/Architecture/EventsTicketingBoundaryTest).
+        App\Events\Application\Contract\OccurrenceCancellationListener:
+            tags: ['events.cancellation_listener']
+        App\Events\Application\Contract\SystemDeliveryEvidence:
+            tags: ['events.system_delivery_evidence']
 
     # Domain aggregates, value objects and policies are plain data, never services. Only the
     # Domain/Repository interfaces stay registered so autowiring can alias their implementations.
@@ -82,11 +87,11 @@ services:
         arguments:
             $timeZone: '%env(PEOPLE_TIME_ZONE)%'
 
-    App\Events\Application\TicketEmails:
+    App\Events\Ticketing\Application\TicketEmails:
         arguments:
             $publicUrl: '%env(PAYMENTS_PUBLIC_URL)%'
 
-    App\Events\Application\CreditNoteEmails:
+    App\Events\Ticketing\Application\CreditNoteEmails:
         arguments:
             $publicUrl: '%env(PAYMENTS_PUBLIC_URL)%'
 
@@ -187,6 +192,11 @@ services:
     App\Events\Application\OccurrenceChanges:
         arguments:
             $listeners: !tagged_iterator events.schedule_listener
+            $cancellationListeners: !tagged_iterator events.cancellation_listener
+
+    App\Events\Infrastructure\EventNotificationEligibility:
+        arguments:
+            $systemEvidence: !tagged_iterator events.system_delivery_evidence
 
     App\Volunteering\Application\ActivityRegistry:
         arguments:

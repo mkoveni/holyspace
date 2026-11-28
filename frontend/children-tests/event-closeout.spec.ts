@@ -28,7 +28,7 @@ async function fixture(page: Page, options: { ended?: boolean, manage?: boolean,
  return { ...base, requests, data }
 }
 for (const width of [390, 1440]) test(`event readiness and closeout fit at ${width}px`, async ({ page }) => {
- await page.setViewportSize({ width, height: 1000 }); const { errors } = await fixture(page, { ended: true }); await page.goto('/events/occurrences/occurrence-1')
+ await page.setViewportSize({ width, height: 1000 }); const { errors } = await fixture(page, { ended: true }); await page.goto('/events/occurrences/occurrence-1?tab=readiness')
  await expect(page.getByRole('heading', { name: 'Readiness & closeout' })).toBeVisible()
  await expect(page.getByText('No duties planned. Confirm whether staffing is needed.')).toBeVisible()
  await expect(page.getByRole('link', { name: 'Plan the team' })).toHaveAttribute('href', '/volunteering/schedule')
@@ -38,7 +38,7 @@ for (const width of [390, 1440]) test(`event readiness and closeout fit at ${wid
  await page.screenshot({ path: `/app/test-results/event-readiness-${width}.png`, fullPage: true }); expect(errors).toEqual([])
 })
 test('closeout requires review acknowledgements and recorded follow-up', async ({ page }) => {
- const { requests, errors } = await fixture(page, { ended: true }); await page.goto('/events/occurrences/occurrence-1'); await page.getByRole('button', { name: 'Review and close out' }).click()
+ const { requests, errors } = await fixture(page, { ended: true }); await page.goto('/events/occurrences/occurrence-1?tab=readiness'); await page.getByRole('button', { name: 'Review and close out' }).click()
  const dialog = page.getByRole('dialog'), save = dialog.getByRole('button', { name: 'Close gathering', exact: true })
  await expect(save).toBeDisabled(); await dialog.getByLabel('I reviewed and reconciled attendance', { exact: true }).check(); await expect(save).toBeDisabled()
  await dialog.getByLabel('I reviewed waitlists and email outcomes', { exact: true }).check(); await dialog.getByLabel('Closeout note', { exact: true }).fill('Team reconciled every arrival'); await save.click(); await expect(dialog).toBeVisible(); expect(requests.filter(r => r.path.endsWith('/closeout'))).toHaveLength(0)
@@ -46,18 +46,18 @@ test('closeout requires review acknowledgements and recorded follow-up', async (
  expect(requests.find(r => r.path.endsWith('/closeout'))?.body).toMatchObject({ expectedVersion: 0, reviewHash: 'fresh-review', attendanceReviewed: true, followUpReviewed: true, note: 'Team reconciled every arrival', followUp: 'Naledi will call waitlisted families tomorrow' }); expect(errors).toEqual([])
 })
 test('stale review conflicts preserve the draft and require a refresh', async ({ page }) => {
- const { requests } = await fixture(page, { ended: true, conflict: true }); await page.goto('/events/occurrences/occurrence-1'); await page.getByRole('button', { name: 'Review and close out' }).click(); const dialog = page.getByRole('dialog')
+ const { requests } = await fixture(page, { ended: true, conflict: true }); await page.goto('/events/occurrences/occurrence-1?tab=readiness'); await page.getByRole('button', { name: 'Review and close out' }).click(); const dialog = page.getByRole('dialog')
  await dialog.getByLabel('I reviewed and reconciled attendance', { exact: true }).check(); await dialog.getByLabel('I reviewed waitlists and email outcomes', { exact: true }).check(); await dialog.getByLabel('Closeout note', { exact: true }).fill('Verified attendance'); await dialog.getByLabel('Follow-up actions (required)', { exact: true }).fill('Coordinator will call tomorrow'); await dialog.getByRole('button', { name: 'Close gathering', exact: true }).click()
  await expect(dialog.getByText('Attendance changed. Refresh and review before saving.')).toBeVisible(); await expect(dialog.getByRole('button', { name: 'Close gathering', exact: true })).toBeDisabled(); await expect(dialog.getByLabel('Closeout note', { exact: true })).toHaveValue('Verified attendance'); expect(requests.filter(r => r.path.endsWith('/closeout'))).toHaveLength(1)
 })
 test('changed closeouts can be reopened with a reason and retain history', async ({ page }) => {
- const { requests, errors } = await fixture(page, { ended: true, closed: true }); await page.goto('/events/occurrences/occurrence-1'); await expect(page.getByText('Attendance, bookings or notice outcomes changed after closeout. Reopen and review the updated record.')).toBeVisible()
+ const { requests, errors } = await fixture(page, { ended: true, closed: true }); await page.goto('/events/occurrences/occurrence-1?tab=readiness'); await expect(page.getByText('Attendance, bookings or notice outcomes changed after closeout. Reopen and review the updated record.')).toBeVisible()
  await page.getByRole('button', { name: 'Closeout history', exact: true }).click(); await expect(page.getByRole('dialog').getByText('Original attendance review')).toBeVisible(); await expect(page.getByRole('dialog').getByText(/Naledi Dube/)).toBeVisible(); await page.getByRole('button', { name: 'Close closeout history', exact: true }).click()
  await page.getByRole('button', { name: 'Reopen for review', exact: true }).click(); const dialog = page.getByRole('dialog'); await dialog.getByLabel('Reason for reopening', { exact: true }).fill('Review the corrected attendance'); await dialog.getByRole('button', { name: 'Reopen review', exact: true }).click(); await expect(dialog).toBeHidden(); await expect(page.getByRole('button', { name: 'Review and close out' })).toBeEnabled(); expect(requests.find(r => r.path.endsWith('/closeout/reopen'))?.body).toMatchObject({ expectedVersion: 1, reason: 'Review the corrected attendance' }); expect(errors).toEqual([])
 })
 test('upcoming gatherings explain why closeout is unavailable', async ({ page }) => {
- await fixture(page); await page.goto('/events/occurrences/occurrence-1'); await expect(page.getByRole('button', { name: 'Review and close out' })).toBeDisabled(); await expect(page.getByText('Closeout becomes available when the gathering ends or is cancelled. The notice summary must be complete.')).toBeVisible()
+ await fixture(page); await page.goto('/events/occurrences/occurrence-1?tab=readiness'); await expect(page.getByRole('button', { name: 'Review and close out' })).toBeDisabled(); await expect(page.getByText('Closeout becomes available when the gathering ends or is cancelled. The notice summary must be complete.')).toBeVisible()
 })
 test('event readers do not receive management readiness or closeout controls', async ({ page }) => {
- const { requests, errors } = await fixture(page, { manage: false }); await page.goto('/events/occurrences/occurrence-1'); await expect(page.getByRole('heading', { name: 'Bookings' })).toBeVisible(); await expect(page.getByRole('heading', { name: 'Readiness & closeout' })).toHaveCount(0); expect(requests.some(r => r.path.endsWith('/readiness'))).toBe(false); expect(errors).toEqual([])
+ const { requests, errors } = await fixture(page, { manage: false }); await page.goto('/events/occurrences/occurrence-1?tab=readiness'); await expect(page.getByRole('heading', { name: 'Bookings' })).toBeVisible(); await expect(page.getByRole('heading', { name: 'Readiness & closeout' })).toHaveCount(0); expect(requests.some(r => r.path.endsWith('/readiness'))).toBe(false); expect(errors).toEqual([])
 })

@@ -17,16 +17,45 @@
 
     <EventNavigation />
 
-    <v-tabs
+    <v-btn-toggle
       v-model="tab"
+      aria-label="How to view events"
       class="mb-6"
+      color="primary"
+      density="comfortable"
+      divided
+      mandatory
+      variant="outlined"
     >
-      <v-tab value="calendar">Calendar</v-tab>
-      <v-tab value="events">Event library</v-tab>
-    </v-tabs>
+      <v-btn
+        prepend-icon="mdi-calendar-month-outline"
+        value="calendar"
+      >
+        Calendar
+      </v-btn>
+
+      <v-btn
+        prepend-icon="mdi-format-list-bulleted"
+        value="dates"
+      >
+        Dates
+      </v-btn>
+
+      <v-btn
+        prepend-icon="mdi-bookshelf"
+        value="events"
+      >
+        Event library
+      </v-btn>
+    </v-btn-toggle>
+
+    <EventMonthCalendar
+      v-if="tab === 'calendar'"
+      ref="month"
+    />
 
     <EventCalendar
-      v-if="tab === 'calendar'"
+      v-else-if="tab === 'dates'"
       ref="calendar"
     />
 
@@ -156,19 +185,30 @@
 </template>
 <script setup lang="ts">
   import { computed, onMounted, ref, watch } from 'vue'
+  import { useRoute, useRouter } from 'vue-router'
   import DirectoryHeading from '@/directory/components/DirectoryHeading.vue'
   import { useCreateAction } from '@/navigation/useCreateAction'
   import { useAuthStore } from '@/stores/auth'
   import { errorMessage, type Event, eventApi } from '../api'
   import EventCalendar from '../components/EventCalendar.vue'
+  import EventMonthCalendar from '../components/EventMonthCalendar.vue'
   import EventNavigation from '../components/EventNavigation.vue'
   import PlanEventDialog from '../components/PlanEventDialog.vue'
   import '@/directory/directory.scss'
   import '../events.css'
   const auth = useAuthStore(),
         manage = computed(() => auth.hasPermission('events.manage'))
-  const tab = ref('calendar'),
-        creating = ref(false),
+  const route = useRoute(),
+        router = useRouter(),
+        views = ['calendar', 'dates', 'events']
+  // The chosen view lives in ?view= so it survives a refresh and can be linked.
+  const tab = computed({
+    get: () => views.find(view => view === route.query.view) ?? 'calendar',
+    set: value => {
+      void router.replace({ query: { ...route.query, view: value } })
+    },
+  })
+  const creating = ref(false),
         search = ref(''),
         archived = ref(false),
         events = ref<Event[]>([]),
@@ -176,7 +216,8 @@
         offset = ref(0),
         loading = ref(false),
         error = ref(''),
-        calendar = ref<InstanceType<typeof EventCalendar>>()
+        calendar = ref<InstanceType<typeof EventCalendar>>(),
+        month = ref<InstanceType<typeof EventMonthCalendar>>()
   async function load () {
     loading.value = true
     error.value = ''
@@ -197,6 +238,7 @@
   function saved () {
     load()
     calendar.value?.load()
+    month.value?.load()
   }
   watch(tab, value => {
     if (value === 'events') load()

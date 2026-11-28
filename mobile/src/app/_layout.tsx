@@ -67,6 +67,9 @@ function Routes() {
       <Stack.Protected guard={Boolean(session.account)}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="event/[id]" />
+        <Stack.Screen name="ticket-event/[id]" />
+        <Stack.Screen name="my-tickets" />
+        <Stack.Screen name="ticket-order/[id]" />
         <Stack.Screen name="community/[id]" />
         <Stack.Screen name="meeting/[id]" />
         <Stack.Screen name="security" />

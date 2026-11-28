@@ -7,7 +7,7 @@ namespace App\Payments\Application;
 use App\Communications\Application\Contract\DeliverySnapshot;
 use App\Communications\Application\Contract\EmailDeliveries;
 use App\Communications\Application\Contract\EmailTemplates;
-use App\Events\Application\Contract\TicketOrderSettlement;
+use App\Events\Ticketing\Application\Contract\TicketOrderSettlement;
 use App\Payments\Application\Contract\PayloadVault;
 use App\Payments\Application\Contract\PaymentReader;
 use App\Payments\Domain\GuestConfirmation;

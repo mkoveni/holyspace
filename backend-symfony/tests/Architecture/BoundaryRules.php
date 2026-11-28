@@ -65,6 +65,32 @@ final class BoundaryRules
         return $violations;
     }
 
+    /**
+     * Events is a flat context with one module, Ticketing (src/Events/Ticketing). The dependency runs one way: Ticketing
+     * may use Events' Domain and published Application\Contract types, and the rest of Events never imports Ticketing at
+     * all. Ticketing plugs in by implementing Events-owned contracts (tagged in services.yaml), so it can be removed or
+     * extracted without touching the event model.
+     *
+     * @return list<string> the offending import statements
+     */
+    public static function ticketingViolations(string $path, string $source): array
+    {
+        $violations = [];
+        $inTicketing = str_starts_with($path, 'Ticketing/');
+        foreach (self::imports($source) as [$statement, $other, $rest]) {
+            if ('Events' !== $other) {
+                continue;
+            }
+            $toTicketing = str_starts_with($rest, 'Ticketing\\');
+            $published = str_starts_with($rest, 'Domain\\') || str_starts_with($rest, 'Application\\Contract\\');
+            if ($inTicketing ? !$toTicketing && !$published : $toTicketing) {
+                $violations[] = $statement;
+            }
+        }
+
+        return $violations;
+    }
+
     /** @return iterable<string, string> relative path => file contents, for every PHP file below the directory */
     public static function sources(string $directory): iterable
     {

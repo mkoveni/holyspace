@@ -39,7 +39,7 @@ export function safeHandoff(value: string, origin: string): string {
   return url.href;
 }
 const coverPath =
-  /^\/api\/public\/cover-images\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+  /^\/api\/public\/(?:cover-images|media)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /**
  * Resolves a member `coverImageUrl` against the API origin. Only the API's own public cover-image route is accepted, with
  * no credentials, query or fragment, so a response can never point the image loader at another host or carry a token.

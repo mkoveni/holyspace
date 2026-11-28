@@ -29,52 +29,58 @@
     />
 
     <template v-if="details">
-      <section class="directory-surface event-section">
-        <div class="d-flex ga-3 flex-wrap mb-4">
-          <v-chip :color="scheduled ? 'success' : 'warning'">
-            {{ scheduled ? 'Scheduled' : 'Cancelled' }}
-          </v-chip>
+      <section class="directory-surface occurrence-hero">
+        <div class="occurrence-hero__main">
+          <div class="d-flex ga-2 flex-wrap align-center mb-2">
+            <v-chip
+              :color="scheduled ? 'success' : 'warning'"
+              size="small"
+            >
+              {{ scheduled ? 'Scheduled' : 'Cancelled' }}
+            </v-chip>
 
-          <v-chip
-            v-if="details.occurrence.overridden"
-            variant="outlined"
-          >
-            Individual change
-          </v-chip>
+            <v-chip
+              v-if="details.occurrence.overridden"
+              size="small"
+              variant="outlined"
+            >
+              Individual change
+            </v-chip>
+          </div>
+
+          <h2 class="occurrence-hero__when">
+            {{
+              dateLabel(details.occurrence.startsAt, details.occurrence.timeZone)
+            }}
+          </h2>
+
+          <p class="directory-muted">
+            Until
+            {{
+              dateLabel(details.occurrence.endsAt, details.occurrence.timeZone)
+            }}
+            · {{ details.occurrence.timeZone }}
+          </p>
+
+          <p class="mt-2">
+            <v-icon
+              class="mr-1"
+              icon="mdi-map-marker-outline"
+              size="18"
+            />
+            {{ details.occurrence.venueName }}
+            <span
+              v-if="details.occurrence.venueAddress"
+              class="directory-muted"
+            >
+              · {{ details.occurrence.venueAddress }}
+            </span>
+          </p>
         </div>
 
-        <h2>
-          {{
-            dateLabel(details.occurrence.startsAt, details.occurrence.timeZone)
-          }}
-        </h2>
-
-        <p class="directory-muted">
-          Until
-          {{
-            dateLabel(details.occurrence.endsAt, details.occurrence.timeZone)
-          }}
-          · {{ details.occurrence.timeZone }}
-        </p>
-
-        <p class="mt-4">
-          <v-icon
-            class="mr-2"
-            icon="mdi-map-marker-outline"
-          />
-          {{ details.occurrence.venueName }}
-        </p>
-
-        <p class="directory-muted mt-1">
-          {{ details.occurrence.venueAddress }}
-        </p>
-
-        <div
-          v-if="manage"
-          class="d-flex ga-2 flex-wrap mt-5"
-        >
+        <div class="occurrence-hero__actions">
           <v-btn
-            v-if="scheduled && upcoming"
+            v-if="manage && scheduled && upcoming"
             color="primary"
             variant="tonal"
             @click="startChange('RESCHEDULE')"
@@ -83,7 +89,7 @@
           </v-btn>
 
           <v-btn
-            v-if="scheduled && notEnded"
+            v-if="manage && scheduled && notEnded"
             color="warning"
             variant="tonal"
             @click="startChange('CANCEL')"
@@ -92,40 +98,60 @@
           </v-btn>
 
           <v-btn
-            v-if="!scheduled && upcoming"
+            v-if="manage && !scheduled && upcoming"
             color="primary"
             variant="tonal"
             @click="startChange('RESTORE')"
           >
             Restore occurrence
           </v-btn>
+
+          <v-btn
+            prepend-icon="mdi-history"
+            variant="text"
+            @click="showHistory('occurrences', id)"
+          >
+            View occurrence history
+          </v-btn>
         </div>
+
+        <dl
+          v-if="readRegistrations"
+          class="occurrence-stats"
+        >
+          <div>
+            <dt>Confirmed</dt>
+            <dd>{{ details.registrations.confirmed }}</dd>
+          </div>
+
+          <div>
+            <dt>Waitlisted</dt>
+            <dd>{{ details.registrations.waitlisted }}</dd>
+          </div>
+
+          <div>
+            <dt>Registration</dt>
+
+            <dd>
+              {{ details.registrationPolicy.open ? 'Open' : 'Closed' }}
+
+              <small class="directory-muted">
+                {{
+                  details.registrationPolicy.capacity === null
+                    ? 'No seat limit'
+                    : details.registrationPolicy.capacity + ' places'
+                }}
+                ·
+                {{
+                  details.registrationPolicy.waitlistEnabled
+                    ? 'Waitlist on'
+                    : 'No waitlist'
+                }}
+              </small>
+            </dd>
+          </div>
+        </dl>
       </section>
-
-      <EventReadinessPanel
-        v-if="manage"
-        :occurrence-id="id"
-        :revision="readinessRevision"
-        :time-zone="details.occurrence.timeZone"
-      />
-
-      <VisitorCheckInPanel
-        v-if="auth.hasPermission('events.attendance.manage') || auth.hasPermission('events.visitors.read')"
-        :occurrence-id="id"
-        @changed="load"
-      />
-
-      <TicketSalesPanel
-        v-if="auth.hasPermission('events.tickets.read') || auth.hasPermission('events.tickets.manage')"
-        :occurrence-id="id"
-      />
-
-      <AttendancePanel
-        v-if="auth.hasPermission('events.attendance.read')"
-        :occurrence-id="id"
-        :time-zone="details.occurrence.timeZone"
-        @changed="load"
-      />
 
       <v-alert
         v-if="noticeQueued"
@@ -139,240 +165,270 @@
         </RouterLink>
       </v-alert>
 
-      <div
-        v-if="readRegistrations"
-        class="event-summary"
-      >
-        <div class="directory-surface">
-          <span class="directory-eyebrow">CONFIRMED</span>
-          <strong>{{ details.registrations.confirmed }}</strong>
-        </div>
-
-        <div class="directory-surface">
-          <span class="directory-eyebrow">WAITLISTED</span>
-          <strong>{{ details.registrations.waitlisted }}</strong>
-        </div>
-
-        <div class="directory-surface">
-          <span class="directory-eyebrow">REGISTRATION</span>
-
-          <strong>
-            {{ details.registrationPolicy.open ? 'Open' : 'Closed' }}
-          </strong>
-
-          <span class="directory-muted">
-            {{
-              details.registrationPolicy.capacity === null
-                ? 'No seat limit'
-                : details.registrationPolicy.capacity + ' places'
-            }}
-            ·
-            {{
-              details.registrationPolicy.waitlistEnabled
-                ? 'Waitlist enabled'
-                : 'No waitlist'
-            }}
-          </span>
-        </div>
-      </div>
-
       <section
-        v-if="readRegistrations"
-        id="event-bookings"
-        class="directory-surface event-section"
+        v-if="tabs.length > 0"
+        class="directory-surface occurrence-tabs"
       >
-        <div class="d-flex flex-wrap ga-2 align-center mb-5">
-          <h2 class="mr-auto mb-0">Bookings</h2>
-
-          <v-btn
-            v-if="manageRegistrations && notEnded && scheduled"
-            variant="tonal"
-            @click="configure"
-          >
-            Registration settings
-          </v-btn>
-
-          <v-btn
-            v-if="
-              canRegister &&
-                upcoming &&
-                scheduled &&
-                details.registrationPolicy.open
-            "
-            color="primary"
-            @click="startRegister()"
-          >
-            Register person
-          </v-btn>
-        </div>
-
-        <v-select
-          v-model="registrationStatus"
-          class="mb-2"
-          clearable
-          :items="['CONFIRMED', 'WAITLISTED', 'CANCELLED']"
-          label="Registration status"
-          @update:model-value="
-            () => {
-              registrationOffset = 0
-              loadRegistrations()
-            }
-          "
-        />
-
-        <v-alert
-          v-if="registrationError"
-          type="error"
-          variant="tonal"
+        <v-tabs
+          v-model="tab"
+          color="primary"
+          show-arrows
         >
-          {{ registrationError }}
-        </v-alert>
+          <v-tab
+            v-for="item in tabs"
+            :key="item.value"
+            :prepend-icon="item.icon"
+            :value="item.value"
+          >
+            {{ item.title }}
+          </v-tab>
+        </v-tabs>
 
-        <v-progress-linear
-          v-if="registrationsLoading"
-          indeterminate
-        />
+        <v-divider />
 
-        <div class="event-table">
-          <v-table>
-            <thead>
-              <tr>
-                <th>Person</th>
-                <th>Status</th>
-                <th>Queue order</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
+        <v-window
+          v-model="tab"
+          :touch="false"
+        >
+          <v-window-item
+            v-if="readRegistrations"
+            value="bookings"
+          >
+            <div
+              id="event-bookings"
+              class="occurrence-pane"
+            >
+              <div class="d-flex flex-wrap ga-2 align-center mb-3">
+                <h2 class="mr-auto mb-0">Bookings</h2>
 
-            <tbody>
-              <tr
-                v-for="item in registrations"
-                :key="item.registration.id"
+                <v-select
+                  v-model="registrationStatus"
+                  class="occurrence-filter"
+                  clearable
+                  density="compact"
+                  hide-details
+                  :items="['CONFIRMED', 'WAITLISTED', 'CANCELLED']"
+                  label="Registration status"
+                  @update:model-value="
+                    () => {
+                      registrationOffset = 0
+                      loadRegistrations()
+                    }
+                  "
+                />
+
+                <v-btn
+                  v-if="manageRegistrations && notEnded && scheduled"
+                  variant="tonal"
+                  @click="configure"
+                >
+                  Registration settings
+                </v-btn>
+
+                <v-btn
+                  v-if="
+                    canRegister &&
+                      upcoming &&
+                      scheduled &&
+                      details.registrationPolicy.open
+                  "
+                  color="primary"
+                  @click="startRegister()"
+                >
+                  Register person
+                </v-btn>
+              </div>
+
+              <v-alert
+                v-if="registrationError"
+                type="error"
+                variant="tonal"
               >
-                <td>{{ item.name }}</td>
+                {{ registrationError }}
+              </v-alert>
 
-                <td>
-                  <v-chip
-                    :color="
-                      item.registration.status === 'CONFIRMED'
-                        ? 'success'
-                        : undefined
-                    "
-                    size="small"
-                  >
-                    {{ item.registration.status }}
-                  </v-chip>
-                </td>
+              <v-progress-linear
+                v-if="registrationsLoading"
+                indeterminate
+              />
 
-                <td>{{ item.registration.position }}</td>
+              <div class="occurrence-table">
+                <v-table density="compact">
+                  <thead>
+                    <tr>
+                      <th>Person</th>
+                      <th>Status</th>
+                      <th>Queue order</th>
 
-                <td>
-                  <v-btn
-                    v-if="auth.hasPermission('events.communications.send')"
-                    size="small"
-                    variant="text"
-                    @click="startNotice(item)"
-                  >
-                    Prepare email notice
-                  </v-btn>
+                      <th class="text-right">
+                        Actions
+                      </th>
+                    </tr>
+                  </thead>
 
-                  <v-btn
-                    size="small"
-                    variant="text"
-                    @click="showHistory('registrations', item.registration.id)"
-                  >
-                    History
-                  </v-btn>
+                  <tbody>
+                    <tr
+                      v-for="item in registrations"
+                      :key="item.registration.id"
+                    >
+                      <td>{{ item.name }}</td>
 
-                  <v-btn
-                    v-if="
-                      manageRegistrations &&
-                        notEnded &&
-                        item.registration.status !== 'CANCELLED'
-                    "
-                    size="small"
-                    variant="text"
-                    @click="startCancel(item.registration)"
-                  >
-                    Cancel booking
-                  </v-btn>
+                      <td>
+                        <v-chip
+                          :color="
+                            item.registration.status === 'CONFIRMED'
+                              ? 'success'
+                              : undefined
+                          "
+                          size="small"
+                        >
+                          {{ item.registration.status }}
+                        </v-chip>
+                      </td>
 
-                  <v-btn
-                    v-if="
-                      canRegister &&
-                        upcoming &&
-                        scheduled &&
-                        details.registrationPolicy.open &&
-                        item.registration.status === 'CANCELLED'
-                    "
-                    size="small"
-                    variant="text"
-                    @click="startRegister(item.registration)"
-                  >
-                    Register again
-                  </v-btn>
-                </td>
-              </tr>
-            </tbody>
-          </v-table>
-        </div>
+                      <td>{{ item.registration.position }}</td>
 
-        <p
-          v-if="!registrationsLoading && registrations.length === 0"
-          class="directory-muted pa-4"
-        >
-          No registrations in this view.
-        </p>
+                      <td class="text-right text-no-wrap">
+                        <v-btn
+                          v-if="auth.hasPermission('events.communications.send')"
+                          aria-label="Prepare email notice"
+                          density="comfortable"
+                          icon="mdi-email-outline"
+                          title="Prepare email notice"
+                          variant="text"
+                          @click="startNotice(item)"
+                        />
 
-        <div class="d-flex justify-end align-center ga-2 mt-4">
-          <span>{{ registrationTotal }} records</span>
+                        <v-btn
+                          aria-label="Booking history"
+                          density="comfortable"
+                          icon="mdi-history"
+                          title="Booking history"
+                          variant="text"
+                          @click="showHistory('registrations', item.registration.id)"
+                        />
 
-          <v-btn
-            :disabled="registrationOffset === 0 || registrationsLoading"
-            variant="text"
-            @click="
-              () => {
-                registrationOffset -= 25
-                loadRegistrations()
-              }
-            "
+                        <v-btn
+                          v-if="
+                            manageRegistrations &&
+                              notEnded &&
+                              item.registration.status !== 'CANCELLED'
+                          "
+                          aria-label="Cancel booking"
+                          density="comfortable"
+                          icon="mdi-close-circle-outline"
+                          title="Cancel booking"
+                          variant="text"
+                          @click="startCancel(item.registration)"
+                        />
+
+                        <v-btn
+                          v-if="
+                            canRegister &&
+                              upcoming &&
+                              scheduled &&
+                              details.registrationPolicy.open &&
+                              item.registration.status === 'CANCELLED'
+                          "
+                          aria-label="Register again"
+                          density="comfortable"
+                          icon="mdi-account-plus-outline"
+                          title="Register again"
+                          variant="text"
+                          @click="startRegister(item.registration)"
+                        />
+                      </td>
+                    </tr>
+                  </tbody>
+                </v-table>
+              </div>
+
+              <p
+                v-if="!registrationsLoading && registrations.length === 0"
+                class="directory-muted pa-4"
+              >
+                No registrations in this view.
+              </p>
+
+              <div class="d-flex justify-end align-center ga-2 mt-2">
+                <span class="directory-muted">{{ registrationTotal }} records</span>
+
+                <v-btn
+                  aria-label="Previous page"
+                  density="comfortable"
+                  :disabled="registrationOffset === 0 || registrationsLoading"
+                  icon="mdi-chevron-left"
+                  variant="text"
+                  @click="
+                    () => {
+                      registrationOffset -= 25
+                      loadRegistrations()
+                    }
+                  "
+                />
+
+                <v-btn
+                  aria-label="Next page"
+                  density="comfortable"
+                  :disabled="
+                    registrationOffset + 25 >= registrationTotal ||
+                      registrationsLoading
+                  "
+                  icon="mdi-chevron-right"
+                  variant="text"
+                  @click="
+                    () => {
+                      registrationOffset += 25
+                      loadRegistrations()
+                    }
+                  "
+                />
+              </div>
+            </div>
+          </v-window-item>
+
+          <v-window-item
+            v-if="canAttend"
+            value="attendance"
           >
-            Previous
-          </v-btn>
+            <div class="occurrence-pane">
+              <VisitorCheckInPanel
+                v-if="canVisitors"
+                :occurrence-id="id"
+                @changed="load"
+              />
 
-          <v-btn
-            :disabled="
-              registrationOffset + 25 >= registrationTotal ||
-                registrationsLoading
-            "
-            variant="text"
-            @click="
-              () => {
-                registrationOffset += 25
-                loadRegistrations()
-              }
-            "
+              <AttendancePanel
+                v-if="auth.hasPermission('events.attendance.read')"
+                :occurrence-id="id"
+                :time-zone="details.occurrence.timeZone"
+                @changed="load"
+              />
+            </div>
+          </v-window-item>
+
+          <v-window-item
+            v-if="canTickets"
+            value="tickets"
           >
-            Next
-          </v-btn>
-        </div>
-      </section>
+            <div class="occurrence-pane">
+              <TicketSalesPanel :occurrence-id="id" />
+            </div>
+          </v-window-item>
 
-      <section class="directory-surface event-section">
-        <h2>A clear record of changes</h2>
-
-        <p class="directory-muted mb-3">
-          Dates keep the same identity when moved. Cancellation closes
-          registration; restoration leaves previous bookings cancelled.
-        </p>
-
-        <v-btn
-          prepend-icon="mdi-history"
-          variant="tonal"
-          @click="showHistory('occurrences', id)"
-        >
-          View occurrence history
-        </v-btn>
+          <v-window-item
+            v-if="manage"
+            value="readiness"
+          >
+            <div class="occurrence-pane">
+              <EventReadinessPanel
+                :occurrence-id="id"
+                :revision="readinessRevision"
+                :time-zone="details.occurrence.timeZone"
+              />
+            </div>
+          </v-window-item>
+        </v-window>
       </section>
 
       <EventNoticeDialog
@@ -726,7 +782,7 @@
 </template>
 <script setup lang="ts">
   import { computed, onMounted, ref, watch } from 'vue'
-  import { useRoute } from 'vue-router'
+  import { useRoute, useRouter } from 'vue-router'
   import DateSelector from '@/components/common/DateSelector.vue'
   import DirectoryHeading from '@/directory/components/DirectoryHeading.vue'
   import PersonPicker from '@/directory/components/PersonPicker.vue'
@@ -764,7 +820,9 @@
     noticeQueued.value = false
     noticeOpen.value = true
   }
-  const id = String(useRoute().params.id),
+  const route = useRoute(),
+        router = useRouter(),
+        id = String(route.params.id),
         auth = useAuthStore(),
         manage = computed(() => auth.hasPermission('events.manage')),
         readRegistrations = computed(() =>
@@ -775,7 +833,62 @@
         ),
         canRegister = computed(
           () => manageRegistrations.value && auth.hasPermission('people.read'),
+        ),
+        canVisitors = computed(
+          () =>
+            auth.hasPermission('events.attendance.manage')
+            || auth.hasPermission('events.visitors.read'),
+        ),
+        canAttend = computed(
+          () => canVisitors.value || auth.hasPermission('events.attendance.read'),
+        ),
+        canTickets = computed(
+          () =>
+            auth.hasPermission('events.tickets.read')
+            || auth.hasPermission('events.tickets.manage'),
         )
+  // One workspace per concern instead of one long page; ?tab= makes a tab linkable.
+  type WorkspaceTab = { value: string, title: string, icon: string }
+  const tabs = computed(() => {
+    const items: WorkspaceTab[] = []
+    if (readRegistrations.value) {
+      items.push({
+        value: 'bookings',
+        title: 'Bookings',
+        icon: 'mdi-account-group-outline',
+      })
+    }
+    if (canAttend.value) {
+      items.push({
+        value: 'attendance',
+        title: 'Attendance',
+        icon: 'mdi-account-check-outline',
+      })
+    }
+    if (canTickets.value) {
+      items.push({
+        value: 'tickets',
+        title: 'Tickets',
+        icon: 'mdi-ticket-confirmation-outline',
+      })
+    }
+    if (manage.value) {
+      items.push({
+        value: 'readiness',
+        title: 'Readiness',
+        icon: 'mdi-clipboard-check-outline',
+      })
+    }
+    return items
+  })
+  const tab = computed({
+    get: () =>
+      (tabs.value.find(item => item.value === route.query.tab) ?? tabs.value[0])
+        ?.value,
+    set: value => {
+      void router.replace({ query: { ...route.query, tab: value } })
+    },
+  })
   const details = ref<Details>(),
         loading = ref(false),
         error = ref(''),
@@ -993,3 +1106,90 @@
   }
   onMounted(load)
 </script>
+<style scoped>
+  .occurrence-hero {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 12px 24px;
+    align-items: start;
+    padding: 20px 24px;
+    margin: 16px 0;
+  }
+  .occurrence-hero__when {
+    font-size: 1.3rem;
+    margin: 0;
+  }
+  .occurrence-hero__actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .occurrence-stats {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 32px;
+    margin: 4px 0 0;
+    padding-top: 14px;
+    border-top: 1px solid rgba(var(--v-theme-on-surface), 0.08);
+  }
+  .occurrence-stats dt {
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    opacity: 0.65;
+  }
+  .occurrence-stats dd {
+    margin: 0;
+    font-size: 1.15rem;
+    font-weight: 600;
+  }
+  .occurrence-stats small {
+    font-size: 0.8rem;
+    font-weight: 400;
+    margin-left: 6px;
+  }
+  .occurrence-tabs {
+    margin: 16px 0;
+  }
+  .occurrence-pane {
+    padding: 16px 20px 20px;
+  }
+  .occurrence-pane :deep(.event-section) {
+    margin: 0 0 16px;
+    box-shadow: none;
+  }
+  .occurrence-pane :deep(.event-section:last-child) {
+    margin-bottom: 0;
+  }
+  .occurrence-filter {
+    max-width: 220px;
+  }
+  .occurrence-table {
+    max-height: 440px;
+    overflow: auto;
+  }
+  .occurrence-table :deep(thead th) {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: rgb(var(--v-theme-surface));
+  }
+  @media (max-width: 720px) {
+    .occurrence-hero {
+      grid-template-columns: 1fr;
+      padding: 16px;
+    }
+    .occurrence-hero__actions {
+      justify-content: flex-start;
+    }
+    .occurrence-pane {
+      padding: 12px;
+    }
+    .occurrence-filter {
+      max-width: none;
+      flex: 1 1 100%;
+    }
+  }
+</style>

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Events\Application;
 
 use App\Events\Application\Contract\EventJournal;
+use App\Events\Application\Contract\OccurrenceCancellationListener;
 use App\Events\Application\Contract\OccurrenceScheduleListener;
 use App\Events\Domain\EventException;
 use App\Events\Domain\EventRules;
@@ -32,7 +33,8 @@ final readonly class OccurrenceChanges
         private ClockInterface $clock,
         /** @var iterable<OccurrenceScheduleListener> */
         private iterable $listeners = [],
-        private ?TicketCancellations $ticketCancellations = null,
+        /** @var iterable<OccurrenceCancellationListener> */
+        private iterable $cancellationListeners = [],
     ) {
     }
 
@@ -68,7 +70,9 @@ final readonly class OccurrenceChanges
             }
             if ('CANCEL' === $action) {
                 $this->registrations->cancelOccurrenceRegistrations($after->id, $actorId, $note, $now);
-                $this->ticketCancellations?->occurrenceCancelled($after->id);
+                foreach ($this->cancellationListeners as $listener) {
+                    $listener->cancelled($after->id);
+                }
                 $policy = $this->registrations->findPolicy($after->id) ?? throw EventException::missing('Registration policy');
                 $this->registrations->savePolicy($policy->configure(false, $policy->capacity, $policy->waitlistEnabled));
             }

@@ -14,15 +14,14 @@ use App\Events\Application\Contract\EventReader;
 use App\Events\Application\Contract\NoticeRef;
 use App\Events\Application\Contract\NoticeTotals;
 use App\Events\Application\Contract\OccurrenceReader;
+use App\Events\Application\Contract\PublicAdmissionSource;
 use App\Events\Application\Contract\ReadinessCheck;
 use App\Events\Application\Contract\ReadinessReview;
 use App\Events\Application\Contract\ReadinessView;
 use App\Events\Application\Contract\RegistrationReader;
-use App\Events\Application\Contract\TicketCounts;
 use App\Events\Application\Contract\VenueReader;
 use App\Events\Domain\EventException;
 use App\Events\Domain\EventRules;
-use App\Events\Domain\Repository\TicketRepository;
 use App\IdentityAccess\Application\Contract\AccountNames;
 use App\Volunteering\Application\Contract\ActivityStaffing;
 use Psr\Clock\ClockInterface;
@@ -46,7 +45,7 @@ final readonly class EventReadiness
         private DeliveryReader $deliveries,
         private ActivityStaffing $staffing,
         private AccountNames $accounts,
-        private TicketRepository $tickets,
+        private PublicAdmissionSource $admissions,
         private ClockInterface $clock,
     ) {
     }
@@ -88,11 +87,11 @@ final readonly class EventReadiness
             $this->closeouts->currentReminderBookings($occurrenceId),
             $complete,
         );
-        $door = $this->tickets->scanCounts($occurrenceId);
-        $tickets = new TicketCounts($door['issued'] + $door['checkedIn'], $door['checkedIn'], $door['void']);
-        // Ticket holders are part of what the closeout reviewed, but only when there are any: an occurrence without public
-        // tickets keeps exactly the fingerprint it always had.
-        $ticketPart = $tickets->any() ? ['tickets:'.$tickets->sold.':'.$tickets->checkedIn.':'.$tickets->void] : [];
+        $door = $this->admissions->counts($occurrenceId);
+        // Public admissions are part of what the closeout reviewed, but only when there are any: an occurrence without public
+        // admission keeps exactly the fingerprint it always had.
+        // The 'tickets:' fingerprint part is unchanged so reviews taken before the split still match.
+        $ticketPart = $door->any() ? ['tickets:'.$door->sold.':'.$door->checkedIn.':'.$door->void] : [];
         $hash = Fingerprint::of(
             $o->version,
             $event->version,
@@ -104,7 +103,7 @@ final readonly class EventReadiness
             ...$ticketPart,
         );
 
-        return new ReadinessReview($o, $counts, $notices, $hash, $complete && ('CANCELLED' === $o->status || $now >= $o->endsAt), $tickets);
+        return new ReadinessReview($o, $counts, $notices, $hash, $complete && ('CANCELLED' === $o->status || $now >= $o->endsAt), $door);
     }
 
     public function view(string $occurrenceId): ReadinessView
@@ -147,8 +146,8 @@ final readonly class EventReadiness
                 $notices->pending.' pending · '.$notices->failed.' need attention · '.$notices->captured.' captured locally'.($notices->complete ? '' : ' · More than 10,000 notices: summary incomplete'),
             ),
         ];
-        if ($review->tickets?->any()) {
-            $t = $review->tickets;
+        if ($review->admissions?->any()) {
+            $t = $review->admissions;
             $checks[] = new ReadinessCheck('tickets', 'Public tickets', 'READY', $t->sold.' sold · '.$t->checkedIn.' checked in · '.($t->sold - $t->checkedIn).' not scanned · '.$t->void.' void');
         }
 
