@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\People\Application\Command\UpdatePerson;
 
 use App\IdentityAccess\Application\Contract\PermissionChecker;
+use App\People\Application\BirthDateChanges;
 use App\People\Application\Contract\PeopleAuditWriter;
 use App\People\Application\Contract\TitleReader;
 use App\People\Domain\PeopleException;
@@ -22,6 +23,7 @@ final readonly class UpdatePersonHandler implements CommandHandler
         private PersonRepository $people,
         private TitleReader $titles,
         private ChurchCalendar $calendar,
+        private BirthDateChanges $birthDates,
     ) {
     }
 
@@ -37,5 +39,6 @@ final readonly class UpdatePersonHandler implements CommandHandler
         }
         $this->people->update($person->update($command->details, $command->membershipType, $command->expectedVersion, $this->calendar->today(), $now));
         $this->audit->audit($command->actorId, 'person.updated', $person->id, $now);
+        $this->birthDates->announce($command->actorId, $person->id, $person->details->dateOfBirth, $command->details->dateOfBirth, $now);
     }
 }

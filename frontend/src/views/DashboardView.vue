@@ -27,7 +27,7 @@
       <v-btn v-else-if="authStore.hasPermission('identity.manage')" color="primary" to="/user-accounts">Set up member access</v-btn>
     </v-card>
 
-    <v-alert v-else-if="summaryCards.length === 0" class="mb-4" title="Account setup required" type="info">
+    <v-alert v-else-if="summaryCards.length === 0 && !(dashboard && dashboard.metrics.length > 0)" class="mb-4" title="Account setup required" type="info">
       Your account does not have member portal access. Ask your church administrator to open User Accounts, find your username, and enable My church for your linked person.
       <p class="mt-2">Signing in alone does not grant access to member records.</p>
     </v-alert>
@@ -44,6 +44,69 @@
         <span><strong>{{ item.title }}</strong><small>{{ item.detail }}</small></span>
         <v-icon icon="mdi-chevron-right" size="18" />
       </router-link>
+    </section>
+
+    <section v-if="dashboard && dashboard.metrics.length > 0" aria-label="Church statistics" class="mb-4">
+      <div class="d-flex align-center flex-wrap ga-2 mb-2">
+        <h2 class="text-subtitle-1 font-weight-bold mr-auto">Statistics</h2>
+
+        <v-btn-toggle
+          v-model="period"
+          color="primary"
+          density="compact"
+          mandatory
+          variant="outlined"
+          @update:model-value="loadDashboard"
+        >
+          <v-btn value="week">Week</v-btn>
+          <v-btn value="month">Month</v-btn>
+          <v-btn value="year">Year</v-btn>
+        </v-btn-toggle>
+      </div>
+
+      <v-row>
+        <v-col
+          v-for="metric in dashboard.metrics"
+          :key="metric.key"
+          cols="12"
+          md="4"
+          sm="6"
+        >
+          <v-card class="h-100">
+            <v-card-text>
+              <div class="d-flex align-center ga-1 text-caption text-medium-emphasis">
+                {{ metric.label }}
+                <v-tooltip location="top" :text="metric.definition">
+                  <template #activator="{ props: tip }">
+                    <v-icon
+                      v-bind="tip"
+                      :aria-label="`How ${metric.label} is counted: ${metric.definition}`"
+                      icon="mdi-information-outline"
+                      size="14"
+                      tabindex="0"
+                    />
+                  </template>
+                </v-tooltip>
+              </div>
+
+              <div class="text-h4 font-heading font-weight-bold my-1">{{ metric.value ?? '—' }}</div>
+              <div class="text-caption text-medium-emphasis">{{ metric.period }}</div>
+
+              <v-chip
+                v-if="metric.status !== 'OK'"
+                class="mt-2"
+                :color="metric.status === 'STALE' ? 'warning' : undefined"
+                size="x-small"
+                variant="tonal"
+              >
+                {{ metric.status === 'STALE' ? 'May be incomplete' : 'Unavailable' }}
+              </v-chip>
+
+              <p v-if="metric.note" class="text-caption mt-1">{{ metric.note }}</p>
+            </v-card-text>
+          </v-card>
+        </v-col>
+      </v-row>
     </section>
 
     <v-row>
@@ -113,44 +176,61 @@
         </v-card>
       </v-col>
 
-      <v-col v-if="authStore.hasPermission('life_events.read')" cols="12" md="5">
+      <v-col v-if="dashboard?.lifeEvents || dashboard?.lifeEventsUnavailable" cols="12" md="5">
         <v-card class="h-100">
           <v-card-item>
-            <template #append>
-              <v-btn size="small" to="/life-events" variant="tonal">View all</v-btn>
-            </template>
-
-            <v-card-title class="font-heading font-weight-bold">Recent Life Events</v-card-title>
+            <v-card-title class="font-heading font-weight-bold">Today</v-card-title>
+            <v-card-subtitle>{{ todayLabel }}</v-card-subtitle>
           </v-card-item>
 
           <v-divider />
 
-          <v-list v-if="recentLifeEvents.length > 0" class="py-0">
-            <v-list-item
-              v-for="event in recentLifeEvents"
-              :key="event.id"
-              class="px-4"
-              :subtitle="formatDate(event.eventDate)"
-              :title="event.type"
-              :to="`/life-events/${event.id}`"
-            >
-              <template #prepend>
-                <div class="stat-icon-badge" style="width: 40px; height: 40px; background-color: #2c4d9414;">
-                  <v-icon color="primary" icon="mdi-calendar-star" size="20" />
-                </div>
-              </template>
-            </v-list-item>
-          </v-list>
+          <v-card-text v-if="dashboard.lifeEventsUnavailable" class="text-medium-emphasis">
+            Birthdays and anniversaries could not be loaded. <v-btn size="small" variant="text" @click="loadDashboard">Retry</v-btn>
+          </v-card-text>
 
-          <v-skeleton-loader v-else-if="isLoading" type="list-item-two-line@3" />
+          <template v-else-if="dashboard.lifeEvents">
+            <v-list v-if="dashboard.lifeEvents.today.length > 0" class="py-0">
+              <v-list-item
+                v-for="item in dashboard.lifeEvents.today"
+                :key="item.eventId"
+                class="px-4"
+                :subtitle="occurrenceSubtitle(item)"
+                :title="occurrenceTitle(item)"
+                :to="`/life-events/${item.eventId}`"
+              >
+                <template #prepend>
+                  <v-avatar class="mr-3" color="primary" size="36" variant="tonal"><v-icon :icon="typeIcon(item.typeCode)" size="20" /></v-avatar>
+                </template>
+              </v-list-item>
+            </v-list>
 
-          <div v-else-if="loaded.events" class="empty-state">
-            <div class="empty-state__icon"><v-icon icon="mdi-calendar-star" size="28" /></div>
-            <h3>No life events yet</h3>
-            <p>Baptisms, weddings and milestones you record will appear here.</p>
-          </div>
+            <EmptyState v-else icon="mdi-cake-variant-outline" text="No birthdays or anniversaries today." title="A quiet day" />
 
-          <v-card-text v-else class="text-medium-emphasis">Life events are unavailable. Retry above.</v-card-text>
+            <v-divider />
+
+            <v-card-text class="d-flex flex-wrap align-center ga-2">
+              <span class="text-caption mr-auto">
+                {{ dashboard.lifeEvents.upcomingCount }} in the next {{ dashboard.lifeEvents.upcomingDays }} days
+              </span>
+
+              <v-btn size="small" to="/life-events?tab=week" variant="tonal">This week</v-btn>
+              <v-btn size="small" to="/life-events?tab=month" variant="tonal">This month</v-btn>
+              <v-btn size="small" to="/life-events?tab=year" variant="tonal">This year</v-btn>
+            </v-card-text>
+          </template>
+        </v-card>
+      </v-col>
+
+      <v-col v-if="dashboard?.lifeEvents" cols="12">
+        <v-card>
+          <v-card-item>
+            <v-card-title class="font-heading font-weight-bold">Birthdays and anniversaries</v-card-title>
+          </v-card-item>
+
+          <v-divider />
+
+          <v-card-text><LifeEventsCalendar /></v-card-text>
         </v-card>
       </v-col>
     </v-row>
@@ -159,26 +239,31 @@
 
 <script lang="ts" setup>
   import type { PersonSummary } from '@/directory/types'
+  import type { Dashboard, DashboardPeriod } from '@/lifeEvents/api'
   import { computed, onMounted, ref } from 'vue'
+  import EmptyState from '@/components/common/EmptyState.vue'
   import PageHeader from '@/components/common/PageHeader.vue'
   import { extractErrorMessage } from '@/composables/apiErrors'
   import { useAttention } from '@/composables/useAttention'
   import { directoryApi } from '@/directory/api'
   import { fullName, initials, membershipLabels } from '@/directory/presentation'
+  import { lifeEventsApi } from '@/lifeEvents/api'
+  import LifeEventsCalendar from '@/lifeEvents/components/LifeEventsCalendar.vue'
+  import { describeDay, occurrenceSubtitle, occurrenceTitle, typeIcon } from '@/lifeEvents/presentation'
   import { visibleQuickActions } from '@/navigation/quickActions'
   import { useAuthStore } from '@/stores/auth'
   import { useFamiliesStore } from '@/stores/families'
-  import { useLifeEventsStore } from '@/stores/lifeEvents'
-  import { formatDate } from '@/utils/format'
 
   const directoryPeople = ref<PersonSummary[]>([])
   const familiesStore = useFamiliesStore()
-  const lifeEventsStore = useLifeEventsStore()
+  const dashboard = ref<Dashboard | null>(null)
+  const period = ref<DashboardPeriod>('month')
+  const todayLabel = computed(() => dashboard.value ? `${describeDay(dashboard.value.to)} · church time (${dashboard.value.timeZone})` : '')
   const authStore = useAuthStore()
 
   const isLoading = ref(false)
   const loadError = ref('')
-  const loaded = ref({ people: false, families: false, events: false })
+  const loaded = ref({ people: false, families: false })
 
   const attention = useAttention()
   onMounted(() => attention.refresh())
@@ -198,16 +283,10 @@
   }))
 
   const summaryCards = computed(() => [
-    { permission: 'people.read', title: 'People', value: loaded.value.people ? peopleCount.value : '—', icon: 'mdi-account-group-outline', color: 'primary', tint: '#2c4d9414', to: '/people' },
     { permission: 'families.read', title: 'Families', value: loaded.value.families ? familiesStore.families.length : '—', icon: 'mdi-home-heart', color: 'secondary', tint: '#25242610', to: '/families' },
-    { permission: 'life_events.read', title: 'Life Events', value: loaded.value.events ? lifeEventsStore.lifeEvents.length : '—', icon: 'mdi-calendar-star', color: 'primary', tint: '#fce9b960', to: '/life-events' },
   ].filter(card => authStore.hasPermission(card.permission)))
 
   const recentPeople = computed(() => directoryPeople.value.slice(0, 5))
-  // The directory returns one page of 25, so larger churches see "25+".
-  const peopleCount = computed(() => (directoryPeople.value.length >= 25 ? '25+' : directoryPeople.value.length))
-  // eslint-disable-next-line unicorn/no-array-sort
-  const recentLifeEvents = computed(() => [...lifeEventsStore.lifeEvents].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, 5))
 
   async function loadDashboard () {
     if (isLoading.value) return
@@ -220,12 +299,13 @@
         })
         : Promise.resolve(),
       authStore.hasPermission('families.read') ? familiesStore.fetchAll() : Promise.resolve(),
-      authStore.hasPermission('life_events.read') ? lifeEventsStore.fetchAll() : Promise.resolve(),
+      lifeEventsApi.dashboard(period.value).then(result => {
+        dashboard.value = result
+      }),
     ])
     loaded.value = {
       people: results[0]?.status === 'fulfilled',
       families: results[1]?.status === 'fulfilled',
-      events: results[2]?.status === 'fulfilled',
     }
     const failed = results.find(result => result.status === 'rejected')
     if (failed?.status === 'rejected') {

@@ -1,161 +1,224 @@
 <template>
   <div>
-    <PageHeader eyebrow="Milestones & moments" subtitle="Track marriages, baptisms, and other milestones" title="Life Events">
+    <PageHeader eyebrow="Milestones & moments" subtitle="Birthdays, anniversaries, baptisms and dedications" title="Life Events">
       <template #actions>
         <v-btn
-          v-if="access.hasPermission('life_events.manage')"
+          v-if="auth.hasPermission('life_events.settings.manage')"
+          aria-label="Life event settings"
+          icon="mdi-cog-outline"
+          variant="text"
+          @click="settingsDialog = true"
+        />
+
+        <v-btn
+          v-if="auth.hasPermission('life_events.manage')"
           color="primary"
           prepend-icon="mdi-plus"
           variant="flat"
-          @click="openCreateDialog"
+          @click="createDialog = true"
         >
-          Record Event
+          Record event
         </v-btn>
       </template>
     </PageHeader>
 
-    <v-alert v-if="loadError" class="mb-4" type="error" variant="tonal">
-      {{ loadError }}
-      <v-btn :loading="lifeEventsStore.isLoading" variant="text" @click="loadEvents">Retry</v-btn>
-    </v-alert>
-
     <v-card>
-      <v-card-text class="workspace-filter-panel">
-        <div class="workspace-section-title">Life events</div>
+      <v-tabs v-model="tab" color="primary" show-arrows>
+        <v-tab value="week">This week</v-tab>
+        <v-tab value="month">This month</v-tab>
+        <v-tab value="year">This year</v-tab>
+        <v-tab value="records">All records</v-tab>
+      </v-tabs>
 
-        <v-row>
-          <v-col cols="12" md="4">
+      <v-divider />
+
+      <v-card-text>
+        <v-row class="mb-2">
+          <v-col cols="12" md="4" sm="6">
             <v-select
               v-model="typeFilter"
               clearable
               hide-details
-              :items="eventTypes"
+              item-title="label"
+              item-value="code"
+              :items="types"
               label="Filter by type"
-              @update:model-value="loadEvents"
             />
           </v-col>
 
-          <v-col cols="12" md="3">
+          <v-col v-if="tab === 'records'" cols="12" md="4" sm="6">
             <v-select
-              v-model="monthFilter"
+              v-model="statusFilter"
               clearable
               hide-details
-              :items="months"
-              label="Month"
-              @update:model-value="loadEvents"
-            />
-          </v-col>
-
-          <v-col cols="12" md="2">
-            <v-text-field
-              v-model.number="yearFilter"
-              clearable
-              hide-details
-              label="Year"
-              max="9999"
-              min="1"
-              type="number"
-              @update:model-value="loadEvents"
-            />
-          </v-col>
-
-          <v-col cols="12" md="3">
-            <v-switch
-              v-model="anniversaries"
-              color="primary"
-              hide-details
-              label="Annual recurrences"
-              @update:model-value="loadEvents"
+              :items="statusOptions"
+              label="Status"
             />
           </v-col>
         </v-row>
 
-        <p class="text-caption mt-3">Annual recurrences includes earlier events in the selected month, up to the selected year. Choose Birth for birthdays or Marriage for wedding anniversaries.</p>
+        <v-alert v-if="loadError" class="mb-3" type="warning" variant="tonal">
+          {{ loadError }}
+          <v-btn size="small" variant="text" @click="reload">Retry</v-btn>
+        </v-alert>
+
+        <template v-if="tab === 'week' || tab === 'year'">
+          <p v-if="upcoming" class="text-caption mb-3">
+            {{ describeDay(upcoming.from) }} to {{ describeDay(upcoming.to) }}{{ tab === 'year' ? ` ${upcoming.to.slice(0, 4)}` : '' }}
+            · church time ({{ upcoming.timeZone }})
+          </p>
+
+          <v-progress-linear v-if="loading" class="mb-2" indeterminate />
+          <OccurrenceList :items="upcoming?.items ?? []" />
+        </template>
+
+        <LifeEventsCalendar v-else-if="tab === 'month'" :type="typeFilter" />
+
+        <v-data-table-server
+          v-else
+          :headers="headers"
+          item-value="id"
+          :items="records"
+          :items-length="total"
+          :items-per-page="pageSize"
+          :loading="loading"
+          :page="page"
+          @update:options="onOptions"
+        >
+          <template #item.typeLabel="{ item }">
+            <router-link class="table-identity" :to="`/life-events/${item.id}`">
+              <span class="table-monogram"><v-icon :icon="typeIcon(item.typeCode)" size="18" /></span>
+              <span><strong>{{ item.typeLabel }}</strong><small>{{ item.description || 'View details' }}</small></span>
+            </router-link>
+          </template>
+
+          <template #item.date="{ item }">{{ describeEventDate(item.date) }}</template>
+          <template #item.people="{ item }">{{ item.people.map(person => person.name).join(' & ') }}</template>
+
+          <template #item.status="{ item }">
+            <v-chip :color="item.status === 'ACTIVE' ? 'success' : undefined" size="small" variant="tonal">
+              {{ item.status === 'ACTIVE' ? 'Active' : 'Archived' }}
+            </v-chip>
+          </template>
+
+          <template #item.actions="{ item }">
+            <v-btn
+              :aria-label="`Open ${item.typeLabel}`"
+              icon="mdi-eye-outline"
+              size="small"
+              :to="`/life-events/${item.id}`"
+              variant="text"
+            />
+          </template>
+
+          <template #no-data>
+            <EmptyState icon="mdi-calendar-star" text="Record a birthday, marriage, baptism or dedication to see it here." title="No life events" />
+          </template>
+        </v-data-table-server>
       </v-card-text>
-
-      <v-data-table :headers="headers" item-value="id" :items="lifeEventsStore.lifeEvents" :loading="lifeEventsStore.isLoading">
-        <template #item.type="{ item }">
-          <router-link class="table-identity" :to="`/life-events/${item.id}`">
-            <span class="table-monogram"><v-icon icon="mdi-calendar-heart" size="18" /></span>
-            <span><strong class="text-capitalize">{{ item.type }}</strong><small>View milestone</small></span>
-          </router-link>
-        </template>
-
-        <template #item.eventDate="{ item }">
-          {{ formatDate(item.eventDate) }}
-        </template>
-
-        <template #item.participants="{ item }">
-          {{ item.participants.length }} participant(s)
-        </template>
-
-        <template #item.status="{ item }">
-          <StatusChip :status="item.status" />
-        </template>
-
-        <template #item.actions="{ item }">
-          <v-btn icon="mdi-eye-outline" size="small" :to="`/life-events/${item.id}`" variant="text" />
-        </template>
-      </v-data-table>
     </v-card>
 
-    <LifeEventFormDialog v-model="dialog" @saved="loadEvents" />
+    <LifeEventFormDialog v-model="createDialog" :default-type="typeFilter ?? undefined" @saved="reload" />
+    <SettingsDialog v-model="settingsDialog" @saved="reload" />
   </div>
 </template>
 
 <script lang="ts" setup>
-  import { onMounted, ref } from 'vue'
+  import type { EventStatus, LifeEvent, LifeEventType, Upcoming } from '@/lifeEvents/api'
+  import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+  import { useRoute, useRouter } from 'vue-router'
+  import EmptyState from '@/components/common/EmptyState.vue'
   import PageHeader from '@/components/common/PageHeader.vue'
-  import StatusChip from '@/components/common/StatusChip.vue'
   import { extractErrorMessage } from '@/composables/apiErrors'
+  import { lifeEventsApi } from '@/lifeEvents/api'
+  import LifeEventFormDialog from '@/lifeEvents/components/LifeEventFormDialog.vue'
+  import LifeEventsCalendar from '@/lifeEvents/components/LifeEventsCalendar.vue'
+  import OccurrenceList from '@/lifeEvents/components/OccurrenceList.vue'
+  import SettingsDialog from '@/lifeEvents/components/SettingsDialog.vue'
+  import { describeDay, describeEventDate, typeIcon } from '@/lifeEvents/presentation'
   import { useAuthStore } from '@/stores/auth'
-  import { useLifeEventsStore } from '@/stores/lifeEvents'
-  import { type LifeEventType, lifeEventTypes } from '@/types/lifeEvent'
-  import { formatDate } from '@/utils/format'
-  import LifeEventFormDialog from './components/LifeEventFormDialog.vue'
 
-  const lifeEventsStore = useLifeEventsStore()
+  const tabs = ['week', 'month', 'year', 'records'] as const
+  type Tab = typeof tabs[number]
 
+  const auth = useAuthStore()
+  const route = useRoute()
+  const router = useRouter()
+
+  const initial = tabs.find(name => name === route.query.tab) ?? 'week'
+  const tab = ref<Tab>(initial)
+  const typeFilter = ref<string | null>(null)
+  const statusFilter = ref<EventStatus | null>(null)
+  const types = ref<LifeEventType[]>([])
+  const upcoming = ref<Upcoming | null>(null)
+  const records = ref<LifeEvent[]>([])
+  const total = ref(0)
+  const page = ref(1)
+  const pageSize = 25
+  const loading = ref(false)
   const loadError = ref('')
-  const dialog = ref(false)
-  const typeFilter = ref<LifeEventType | null>(null)
+  const createDialog = ref(false)
+  const settingsDialog = ref(false)
+  let controller: AbortController | null = null
 
-  const monthFilter = ref<number | null>(null)
-  const yearFilter = ref<number | null>(null)
-  const anniversaries = ref(false)
-  const months = Array.from({ length: 12 }, (_, index) => ({
-    title: new Date(2000, index, 1).toLocaleDateString(undefined, { month: 'long' }),
-    value: index + 1,
-  }))
-
-  const eventTypes = lifeEventTypes
-
+  const statusOptions = [{ title: 'Active', value: 'ACTIVE' }, { title: 'Archived', value: 'ARCHIVED' }]
   const headers = [
-    { title: 'Type', key: 'type', sortable: false },
-    { title: 'Event Date', key: 'eventDate' },
-    { title: 'Participants', key: 'participants', sortable: false },
-    { title: 'Status', key: 'status' },
-    { title: 'Actions', key: 'actions', sortable: false, align: 'end' },
+    { title: 'Event', key: 'typeLabel', sortable: false },
+    { title: 'Date', key: 'date', sortable: false },
+    { title: 'People', key: 'people', sortable: false },
+    { title: 'Status', key: 'status', sortable: false },
+    { title: '', key: 'actions', sortable: false, align: 'end' },
   ] as const
 
-  function openCreateDialog () {
-    dialog.value = true
-  }
-
-  async function loadEvents () {
+  async function reload () {
+    if (tab.value === 'month') return
+    controller?.abort()
+    const current = new AbortController()
+    controller = current
+    loading.value = true
     loadError.value = ''
     try {
-      await lifeEventsStore.fetchAll(typeFilter.value ?? undefined, {
-        month: monthFilter.value ?? undefined,
-        year: yearFilter.value || undefined,
-        anniversaries: anniversaries.value,
-      })
+      if (tab.value === 'records') {
+        const result = await lifeEventsApi.list({ type: typeFilter.value ?? undefined, status: statusFilter.value ?? undefined, limit: pageSize, offset: (page.value - 1) * pageSize }, current.signal)
+        if (current.signal.aborted) return
+        records.value = result.items
+        total.value = result.total
+      } else {
+        const result = await lifeEventsApi.upcoming({ scope: tab.value, type: typeFilter.value ?? undefined }, current.signal)
+        if (current.signal.aborted) return
+        upcoming.value = result
+      }
     } catch (error) {
+      if (current.signal.aborted) return
       loadError.value = extractErrorMessage(error, 'Unable to load life events.')
+    } finally {
+      if (!current.signal.aborted) loading.value = false
     }
   }
 
-  onMounted(loadEvents)
+  function onOptions (options: { page: number }) {
+    if (options.page === page.value) return
+    page.value = options.page
+    void reload()
+  }
 
-  const access = useAuthStore()
+  watch(tab, name => {
+    void router.replace({ query: { ...route.query, tab: name } })
+    page.value = 1
+    void reload()
+  })
+  watch([typeFilter, statusFilter], () => {
+    page.value = 1
+    void reload()
+  })
+
+  onMounted(async () => {
+    try {
+      types.value = await lifeEventsApi.types()
+    } catch (error) {
+      loadError.value = extractErrorMessage(error, 'Unable to load event types.')
+    }
+    await reload()
+  })
+  onBeforeUnmount(() => controller?.abort())
 </script>

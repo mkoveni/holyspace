@@ -690,7 +690,9 @@ function resolveAccountDestination (
   to: RouteLocationNormalized,
   authStore: ReturnType<typeof useAuthStore>,
 ): RouteLocationRaw | undefined {
-  if (to.name === 'dashboard' && authStore.user) {
+  // Staff who can see life events keep the home screen: it carries the birthdays calendar and the church statistics.
+  const keepsHome = authStore.hasPermission('life_events.read') || authStore.hasPermission('life_events.manage')
+  if (to.name === 'dashboard' && authStore.user && !keepsHome) {
     const destinations = [
       ['people.read', 'people'],
       ['identity.manage', 'user-accounts'],

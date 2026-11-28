@@ -1,210 +1,164 @@
 <template>
   <div v-if="event">
-    <PageHeader eyebrow="Milestones & moments" :subtitle="formatDate(event.eventDate)" :title="event.type">
+    <PageHeader eyebrow="Milestones & moments" :subtitle="describeEventDate(event.date)" :title="`${event.typeLabel} · ${names}`">
       <template #actions>
-        <v-btn prepend-icon="mdi-arrow-left" variant="text" @click="$router.push('/life-events')">Back</v-btn>
-        <v-btn v-if="access.hasPermission('life_events.manage')" prepend-icon="mdi-pencil-outline" variant="tonal" @click="editDialog = true">Edit</v-btn>
+        <v-btn prepend-icon="mdi-arrow-left" to="/life-events" variant="text">Back</v-btn>
 
-        <v-btn
-          v-if="access.hasPermission('life_events.manage') && (event.status !== 'cancelled')"
-          color="error"
-          prepend-icon="mdi-cancel"
-          variant="tonal"
-          @click="handleCancel"
-        >
-          Cancel Event
-        </v-btn>
+        <template v-if="auth.hasPermission('life_events.manage')">
+          <v-btn v-if="event.status === 'ACTIVE'" prepend-icon="mdi-pencil-outline" variant="tonal" @click="editDialog = true">Edit</v-btn>
 
-        <v-btn
-          v-else-if="access.hasPermission('life_events.manage')"
-          color="success"
-          prepend-icon="mdi-restore"
-          variant="tonal"
-          @click="handleRestore"
-        >
-          Restore Event
-        </v-btn>
+          <v-btn
+            v-if="event.status === 'ACTIVE'"
+            color="error"
+            :loading="busy"
+            prepend-icon="mdi-archive-outline"
+            variant="tonal"
+            @click="archive"
+          >
+            Archive
+          </v-btn>
 
-        <v-btn
-          v-if="access.hasPermission('life_events.manage')"
-          color="error"
-          icon="mdi-delete-outline"
-          variant="text"
-          @click="handleDelete"
-        />
+          <v-btn
+            v-else
+            color="success"
+            :loading="busy"
+            prepend-icon="mdi-restore"
+            variant="tonal"
+            @click="restore"
+          >Restore</v-btn>
+        </template>
       </template>
     </PageHeader>
+
+    <v-alert v-if="actionError" class="mb-4" type="error" variant="tonal">{{ actionError }}</v-alert>
 
     <v-row>
       <v-col cols="12" md="7">
         <v-card>
           <v-card-title class="d-flex align-center justify-space-between">
             Details
-            <StatusChip :status="event.status" />
+            <v-chip :color="event.status === 'ACTIVE' ? 'success' : undefined" size="small" variant="tonal">
+              {{ event.status === 'ACTIVE' ? 'Active' : 'Archived' }}
+            </v-chip>
           </v-card-title>
 
           <v-divider />
 
           <v-card-text>
             <dl class="detail-grid">
-              <div class="detail-field"><dt>Event type</dt><dd class="text-capitalize">{{ event.type }}</dd></div>
-              <div class="detail-field"><dt>Event date</dt><dd>{{ formatDate(event.eventDate) }}</dd></div>
+              <div class="detail-field"><dt>Event type</dt><dd>{{ event.typeLabel }}</dd></div>
+
+              <div class="detail-field">
+                <dt>Date</dt>
+                <dd>{{ describeEventDate(event.date) }}<small v-if="!event.yearKnown" class="text-medium-emphasis"> (year not recorded)</small></dd>
+              </div>
+
+              <div v-if="event.description" class="detail-field"><dt>Description</dt><dd>{{ event.description }}</dd></div>
+
+              <div v-if="event.notes !== null" class="detail-field">
+                <dt>Visible to</dt>
+                <dd>{{ event.visibility === 'STAFF' ? 'Everyone who can see life events' : 'Only people who can read private notes' }}</dd>
+              </div>
             </dl>
 
-            <div class="detail-note"><span class="detail-label">Notes</span><p>{{ event.notes || 'No notes recorded for this event.' }}</p></div>
-
-            <template v-if="detailFields.length > 0">
-              <h3 class="workspace-section-title">Additional details</h3>
-
-              <dl class="detail-grid">
-                <div v-for="field in detailFields" :key="field.label" class="detail-field"><dt>{{ field.label }}</dt><dd>{{ field.value }}</dd></div>
-              </dl>
-            </template>
+            <div v-if="event.notes !== null" class="detail-note">
+              <span class="detail-label">Private notes</span>
+              <p>{{ event.notes || 'No notes recorded for this event.' }}</p>
+            </div>
           </v-card-text>
         </v-card>
       </v-col>
 
       <v-col cols="12" md="5">
         <v-card>
-          <v-card-title>Participants</v-card-title>
+          <v-card-title>{{ event.people.length > 1 ? 'People' : 'Person' }}</v-card-title>
           <v-divider />
 
-          <v-list v-if="event.participants.length > 0">
+          <v-list>
             <v-list-item
-              v-for="participant in event.participants"
-              :key="participant.personId"
-              :subtitle="participant.role"
-              :title="personName(participant.personId)"
-              :to="`/people/${participant.personId}`"
+              v-for="person in event.people"
+              :key="person.id"
+              :title="person.name"
+              :to="auth.hasPermission('people.read') ? `/people/${person.id}` : undefined"
             >
-              <template #prepend>
-                <v-icon color="primary" icon="mdi-account-outline" />
-              </template>
+              <template #prepend><v-icon color="primary" icon="mdi-account-outline" /></template>
             </v-list-item>
           </v-list>
-
-          <v-card-text v-else class="text-medium-emphasis">
-            No participants recorded.
-          </v-card-text>
         </v-card>
       </v-col>
     </v-row>
 
-    <LifeEventFormDialog v-model="editDialog" :life-event="event" @saved="load" />
+    <LifeEventFormDialog v-model="editDialog" :event="event" @saved="load" />
   </div>
+
+  <v-alert v-else-if="loadError" type="warning" variant="tonal">
+    {{ loadError }}
+    <v-btn size="small" variant="text" @click="load">Retry</v-btn>
+    <v-btn size="small" to="/life-events" variant="text">Back to life events</v-btn>
+  </v-alert>
 
   <v-skeleton-loader v-else type="article" />
 </template>
 
 <script lang="ts" setup>
+  import type { LifeEvent } from '@/lifeEvents/api'
   import { computed, onMounted, ref, watch } from 'vue'
-  import { useRouter } from 'vue-router'
   import PageHeader from '@/components/common/PageHeader.vue'
-  import StatusChip from '@/components/common/StatusChip.vue'
   import { extractErrorMessage } from '@/composables/apiErrors'
+  import { lifeEventsApi } from '@/lifeEvents/api'
+  import LifeEventFormDialog from '@/lifeEvents/components/LifeEventFormDialog.vue'
+  import { describeEventDate } from '@/lifeEvents/presentation'
   import { useAuthStore } from '@/stores/auth'
-  import { useLifeEventsStore } from '@/stores/lifeEvents'
-  import { usePeopleStore } from '@/stores/people'
   import { useUiStore } from '@/stores/ui'
-  import { formatDate } from '@/utils/format'
-  import LifeEventFormDialog from './components/LifeEventFormDialog.vue'
 
   const props = defineProps<{ id: string }>()
 
-  const lifeEventsStore = useLifeEventsStore()
-  const peopleStore = usePeopleStore()
+  const auth = useAuthStore()
   const ui = useUiStore()
-  const router = useRouter()
-
+  const event = ref<LifeEvent | null>(null)
   const editDialog = ref(false)
-
-  const event = computed(() => lifeEventsStore.current)
-  const detailFields = computed(() => {
-    const fields: { label: string, value: string }[] = []
-    function visit (value: unknown, path: string[]) {
-      if (value && typeof value === 'object' && !Array.isArray(value)) {
-        for (const [key, child] of Object.entries(value)) visit(child, [...path, key.replace(/([a-z])([A-Z])/g, '$1 $2').replaceAll('_', ' ')])
-      } else {
-        const format = (entry: unknown): string => {
-          if (entry === null || entry === undefined) return 'Not recorded'
-          if (typeof entry === 'boolean') return entry ? 'Yes' : 'No'
-          if (Array.isArray(entry)) return entry.map(child => format(child)).join(', ')
-          if (typeof entry === 'object') return Object.entries(entry).map(([key, child]) => `${key}: ${format(child)}`).join(' · ')
-          return String(entry)
-        }
-        fields.push({ label: path.join(' · '), value: format(value) })
-      }
-    }
-    visit(event.value?.details ?? {}, [])
-    return fields
-  })
-
-  function personName (id: string) {
-    const person = peopleStore.byId(id)
-    return person ? `${person.firstName} ${person.lastName}` : id
-  }
+  const busy = ref(false)
+  const loadError = ref('')
+  const actionError = ref('')
+  const names = computed(() => event.value?.people.map(person => person.name).join(' & ') ?? '')
 
   async function load () {
+    loadError.value = ''
     try {
-      await lifeEventsStore.fetchOne(props.id)
-      if (access.hasPermission('people.read') && peopleStore.people.length === 0) {
-        await peopleStore.fetchAll()
-      }
+      event.value = await lifeEventsApi.get(props.id)
     } catch (error) {
-      ui.notifyError(extractErrorMessage(error, 'Unable to load life event.'))
+      event.value = null
+      loadError.value = extractErrorMessage(error, 'Unable to load this life event.')
     }
   }
 
-  async function handleCancel () {
+  async function run (action: (current: LifeEvent) => Promise<void>, done: string) {
+    if (!event.value || busy.value) return
+    busy.value = true
+    actionError.value = ''
+    try {
+      await action(event.value)
+      ui.notifySuccess(done)
+      await load()
+    } catch (error) {
+      actionError.value = extractErrorMessage(error, 'That change could not be saved. Refresh and try again.')
+    } finally {
+      busy.value = false
+    }
+  }
+
+  async function archive () {
     const confirmed = await ui.confirmAction({
-      title: 'Cancel Life Event',
-      message: 'This event will be marked as cancelled. Continue?',
-      confirmText: 'Cancel Event',
+      title: 'Archive this life event?',
+      message: 'It will no longer appear in calendars or the daily email. The person is not affected, and you can restore it later.',
+      confirmText: 'Archive',
       color: 'error',
     })
-    if (!confirmed) return
-    try {
-      await lifeEventsStore.cancel(props.id)
-      ui.notifySuccess('Life event cancelled.')
-    } catch (error) {
-      ui.notifyError(extractErrorMessage(error, 'Unable to cancel life event.'))
-    }
+    if (confirmed) await run(current => lifeEventsApi.archive(current), 'Life event archived.')
   }
 
-  async function handleRestore () {
-    try {
-      await lifeEventsStore.restore(props.id)
-      ui.notifySuccess('Life event restored.')
-    } catch (error) {
-      ui.notifyError(extractErrorMessage(error, 'Unable to restore life event.'))
-    }
-  }
-
-  async function handleDelete () {
-    const confirmed = await ui.confirmAction({
-      title: 'Delete Life Event',
-      message: 'This action cannot be undone. Are you sure you want to delete this life event?',
-      confirmText: 'Delete',
-      color: 'error',
-    })
-    if (!confirmed) return
-    try {
-      await lifeEventsStore.remove(props.id)
-      ui.notifySuccess('Life event deleted.')
-      await router.push('/life-events')
-    } catch (error) {
-      ui.notifyError(extractErrorMessage(error, 'Unable to delete life event.'))
-    }
-  }
+  const restore = () => run(current => lifeEventsApi.restore(current), 'Life event restored.')
 
   watch(() => props.id, load)
-
   onMounted(load)
-
-  const access = useAuthStore()
 </script>
-
-<style scoped>
-.detail-note { margin: 24px 0; padding: 20px; border-left: 3px solid var(--workspace-gold); border-radius: 0 12px 12px 0; background: var(--workspace-tint); }
-.detail-note p { margin-top: 9px; font-size: 14px; line-height: 1.8; color: var(--workspace-ink); white-space: pre-wrap; }
-</style>

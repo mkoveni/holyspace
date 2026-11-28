@@ -58,6 +58,15 @@ final readonly class Person
         return new self($this->id, $details, $membership, $this->archivedAt, $revision);
     }
 
+    /** Sets or clears the date of birth for a context that owns birthdays; the caller holds the person lock, so no version is expected. */
+    public function withDateOfBirth(?CalendarDate $dateOfBirth, CalendarDate $today, DateTimeImmutable $now): self
+    {
+        $details = $this->details->withDateOfBirth($dateOfBirth);
+        $details->validateAt($today);
+
+        return new self($this->id, $details, $this->membershipType, $this->archivedAt, $this->revision->advance($now));
+    }
+
     /** A visitor the church has welcomed becomes an active member. Anyone who already belongs, or is archived, is left alone. */
     public function admitAsMember(DateTimeImmutable $now): self
     {

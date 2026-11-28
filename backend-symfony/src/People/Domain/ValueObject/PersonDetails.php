@@ -44,6 +44,11 @@ final readonly class PersonDetails
         }
     }
 
+    public function withDateOfBirth(?CalendarDate $dateOfBirth): self
+    {
+        return new self($this->titleCode, $this->firstName, $this->lastName, $dateOfBirth, $this->gender, $this->lifeStatus, $this->dateOfDeath);
+    }
+
     public function withProfile(?string $titleCode, string $firstName, string $lastName, ?Gender $gender): self
     {
         return new self($titleCode, $firstName, $lastName, $this->dateOfBirth, $gender, $this->lifeStatus, $this->dateOfDeath);

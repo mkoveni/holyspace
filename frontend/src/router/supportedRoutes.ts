@@ -46,6 +46,8 @@ export const supportedRoutes = new Set([
   'person-detail',
   'families',
   'family-detail',
+  'life-events',
+  'life-event-detail',
   'user-accounts',
   'roles',
   'permissions',

@@ -6,7 +6,6 @@ import { extractErrorMessage, useApi } from '@/composables/useApi'
 import { useDirectoryStore } from '@/directory/store'
 import { useEventsStore } from '@/stores/events'
 import { useFamiliesStore } from '@/stores/families'
-import { useLifeEventsStore } from '@/stores/lifeEvents'
 import { usePeopleStore } from '@/stores/people'
 import { usePermissionsStore } from '@/stores/permissions'
 import { useRolesStore } from '@/stores/roles'
@@ -58,7 +57,6 @@ export const useAuthStore = defineStore('auth', () => {
     useDirectoryStore().reset()
     usePeopleStore().reset()
     useFamiliesStore().reset()
-    useLifeEventsStore().reset()
     useEventsStore().reset()
     useWorkflowsStore().reset()
     useUserAccountsStore().reset()

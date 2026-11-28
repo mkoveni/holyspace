@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\People\Application;
 
 use App\IdentityAccess\Domain\IdentityException;
+use App\People\Application\BirthDateChanges;
 use App\People\Application\Command\CreateRelationship\CreateRelationshipCommand;
 use App\People\Application\Command\CreateRelationship\CreateRelationshipHandler;
 use App\People\Application\Command\RegisterPerson\RegisterPersonCommand;
@@ -129,6 +130,7 @@ final class PeopleHandlersTest extends TestCase
             new FixedTitles(['DR']),
             new ChurchCalendar($this->clock, 'Africa/Johannesburg'),
             $this->ids,
+            new BirthDateChanges([]),
         );
 
         return $handler->handle(new RegisterPersonCommand(self::ACTOR, $details, null));

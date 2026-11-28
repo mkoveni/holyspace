@@ -31,6 +31,12 @@ services:
             tags: ['communications.delivery_eligibility']
         App\Communications\Application\Contract\TemplatePublicationPolicy:
             tags: ['communications.template_policy']
+        # LifeEvents owns birthdays; People tells it when staff change a date of birth.
+        App\People\Application\Contract\BirthDateChangeListener:
+            tags: ['people.birth_date_listener']
+        # Each data source of the home dashboard adds its statistics; the dashboard shows them by permission.
+        App\Dashboard\Application\Contract\MetricSource:
+            tags: ['dashboard.metric_source']
         # Anything that must work for the API to count as healthy (storage, ...); /actuator/health runs them all.
         App\Shared\Application\HealthCheck:
             tags: ['app.health_check']
@@ -71,6 +77,7 @@ services:
         arguments: ['%env(DATABASE_URL)%']
 
     App\Shared\Application\UnitOfWork: '@App\Shared\Infrastructure\Persistence\DbalUnitOfWork'
+    App\Shared\Application\ChurchTimeZones: '@App\Shared\Infrastructure\Persistence\DbalChurchTimeZones'
 
     App\Shared\Infrastructure\Migration\MigrationFiles:
         arguments: ['%kernel.project_dir%/migrations']
@@ -86,6 +93,15 @@ services:
     App\Shared\Application\ChurchCalendar:
         arguments:
             $timeZone: '%env(PEOPLE_TIME_ZONE)%'
+            $chosen: '@App\Shared\Infrastructure\Persistence\DbalChurchTimeZones'
+
+    App\Dashboard\Application\Query\GetDashboard\GetDashboardHandler:
+        arguments:
+            $sources: !tagged_iterator dashboard.metric_source
+
+    App\People\Application\BirthDateChanges:
+        arguments:
+            $listeners: !tagged_iterator people.birth_date_listener
 
     App\Events\Ticketing\Application\TicketEmails:
         arguments:

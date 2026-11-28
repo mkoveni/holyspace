@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\People\Application\Command\RegisterPerson;
 
 use App\IdentityAccess\Application\Contract\PermissionChecker;
+use App\People\Application\BirthDateChanges;
 use App\People\Application\Contract\PeopleAuditWriter;
 use App\People\Application\Contract\TitleReader;
 use App\People\Domain\PeopleException;
@@ -25,6 +26,7 @@ final readonly class RegisterPersonHandler implements CommandHandler
         private TitleReader $titles,
         private ChurchCalendar $calendar,
         private IdGenerator $ids,
+        private BirthDateChanges $birthDates,
     ) {
     }
 
@@ -41,6 +43,7 @@ final readonly class RegisterPersonHandler implements CommandHandler
         $person = Person::register($this->ids->uuid(), $command->details, $command->membershipType, $this->calendar->today(), $now);
         $this->people->insert($person);
         $this->audit->audit($command->actorId, 'person.registered', $person->id, $now);
+        $this->birthDates->announce($command->actorId, $person->id, null, $person->details->dateOfBirth, $now);
 
         return $person->id;
     }

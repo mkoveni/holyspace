@@ -296,8 +296,8 @@
           <v-list-item
             v-for="event in lifeEvents"
             :key="event.id"
-            :subtitle="formatDate(event.eventDate)"
-            :title="event.type"
+            :subtitle="describeEventDate(event.date)"
+            :title="event.typeLabel"
             :to="`/life-events/${event.id}`"
           >
             <template #prepend>
@@ -305,6 +305,10 @@
             </template>
           </v-list-item>
         </v-list>
+
+        <v-card-text v-else-if="lifeEventsFailed" class="text-medium-emphasis">
+          Life events could not be loaded. Refresh the page to try again.
+        </v-card-text>
 
         <v-card-text v-else class="text-medium-emphasis">
           No life events recorded for this person.
@@ -344,14 +348,15 @@
 </template>
 
 <script lang="ts" setup>
-  import type { LifeEvent } from '@/types/lifeEvent'
+  import type { LifeEvent } from '@/lifeEvents/api'
   import { computed, onMounted, ref, watch } from 'vue'
   import PageHeader from '@/components/common/PageHeader.vue'
   import PortalImage from '@/components/common/PortalImage.vue'
   import StatusChip from '@/components/common/StatusChip.vue'
   import { extractErrorMessage } from '@/composables/apiErrors'
+  import { lifeEventsApi } from '@/lifeEvents/api'
+  import { describeEventDate } from '@/lifeEvents/presentation'
   import { useAuthStore } from '@/stores/auth'
-  import { useLifeEventsStore } from '@/stores/lifeEvents'
   import { usePeopleStore } from '@/stores/people'
   import { useUiStore } from '@/stores/ui'
   import { type MembershipStatus, membershipStatuses } from '@/types/person'
@@ -366,7 +371,6 @@
   const props = defineProps<{ id: string }>()
 
   const peopleStore = usePeopleStore()
-  const lifeEventsStore = useLifeEventsStore()
   const ui = useUiStore()
 
   const photoDialog = ref(false)
@@ -385,6 +389,7 @@
   const employmentDialog = ref(false)
   const statusValue = ref<MembershipStatus>('prospect')
   const lifeEvents = ref<LifeEvent[]>([])
+  const lifeEventsFailed = ref(false)
   const profileTab = ref('addresses')
 
   const person = computed(() => peopleStore.current)
@@ -421,7 +426,13 @@
         peopleStore.fetchProfile(props.id),
         peopleStore.fetchFamilies(props.id),
       ])
-      lifeEvents.value = access.hasPermission('life_events.read') ? await lifeEventsStore.fetchForPerson(props.id) : []
+      lifeEventsFailed.value = false
+      lifeEvents.value = access.hasPermission('life_events.read')
+        ? await lifeEventsApi.forPerson(props.id).catch(() => {
+          lifeEventsFailed.value = true
+          return []
+        })
+        : []
       if (peopleStore.people.length === 0) {
         await peopleStore.fetchAll()
       }
